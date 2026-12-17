@@ -30,6 +30,20 @@ router.post('/accept/:sessionId', (req: Request, res: Response, next: NextFuncti
 });
 
 /**
+ * Driver: Accept incoming Admin Video KYC call
+ */
+router.post('/driver-accept/:sessionId', (req: Request, res: Response, next: NextFunction) => {
+  return forwardRequest(req, res, next, config.userDriverApiUrl);
+});
+
+/**
+ * Driver: Decline incoming Admin Video KYC call
+ */
+router.post('/driver-decline/:sessionId', (req: Request, res: Response, next: NextFunction) => {
+  return forwardRequest(req, res, next, config.userDriverApiUrl);
+});
+
+/**
  * Cancel Video KYC session
  */
 router.post('/cancel/:sessionId', (req: Request, res: Response, next: NextFunction) => {
@@ -61,6 +75,13 @@ router.get('/status/:driverId', (req: Request, res: Response, next: NextFunction
  * Get Agora call token for a session
  */
 router.get('/token/:sessionId', (req: Request, res: Response, next: NextFunction) => {
+  return forwardRequest(req, res, next, config.userDriverApiUrl);
+});
+
+/**
+ * Renew expiring Agora call token for a session
+ */
+router.post('/token/renew/:sessionId', (req: Request, res: Response, next: NextFunction) => {
   return forwardRequest(req, res, next, config.userDriverApiUrl);
 });
 

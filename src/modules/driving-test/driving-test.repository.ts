@@ -386,6 +386,7 @@ export class DrivingTestRepository {
         `UPDATE drivers 
          SET status = 'active',
              onboarding_status = 'ONBOARDING_COMPLETED',
+             documents_submitted = true,
              kyc_status = 'VERIFIED',
              updated_at = NOW()
          WHERE id = $1`,
@@ -394,7 +395,8 @@ export class DrivingTestRepository {
     } else if (decision === 'RETEST_REQUESTED') {
       await query(
         `UPDATE drivers 
-         SET onboarding_status = 'DRIVING_TEST_RETEST',
+         SET status = 'pending_verification',
+             onboarding_status = 'DRIVING_TEST_RETEST_REQUIRED',
              updated_at = NOW()
          WHERE id = $1`,
         [driverId]
@@ -402,7 +404,7 @@ export class DrivingTestRepository {
     } else if (decision === 'REJECTED') {
       await query(
         `UPDATE drivers 
-         SET status = 'inactive',
+         SET status = 'rejected',
              status_reason = 'Driving assessment failed',
              onboarding_status = 'REJECTED',
              updated_at = NOW()

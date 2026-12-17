@@ -168,6 +168,18 @@ export class DrivingTestService {
         decision: dto.decision,
         finalScore: dto.scoreOverride !== undefined ? dto.scoreOverride : session.drive_score,
         status: dto.decision === 'APPROVED' ? 'COMPLETED' : dto.decision,
+        onboarding_status:
+          dto.decision === 'APPROVED'
+            ? 'ONBOARDING_COMPLETED'
+            : dto.decision === 'RETEST_REQUESTED'
+              ? 'DRIVING_TEST_RETEST_REQUIRED'
+              : 'REJECTED',
+        account_status:
+          dto.decision === 'APPROVED'
+            ? 'active'
+            : dto.decision === 'REJECTED'
+              ? 'rejected'
+              : 'pending_verification',
         timestamp: new Date().toISOString(),
       });
       logger.info(`✅ Admin decision for session ${sessionId} dispatched to driver ${session.driver_id}`);
