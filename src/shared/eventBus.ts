@@ -149,6 +149,15 @@ const dispatchToAdmin = (io: Server, event: string, data: any): void => {
     case 'VIDEO_KYC_CANCELLED':
       io.to('admin').emit('ADMIN_VIDEO_KYC_CANCELLED', data);
       break;
+    case 'VIDEO_KYC_CALL_ACCEPTED':
+      io.to('admin').emit('VIDEO_KYC_CALL_ACCEPTED', data);
+      break;
+    case 'VIDEO_KYC_CALL_DECLINED':
+      io.to('admin').emit('VIDEO_KYC_CALL_DECLINED', data);
+      break;
+    case 'VIDEO_KYC_CALL_TIMEOUT':
+      io.to('admin').emit('VIDEO_KYC_CALL_TIMEOUT', data);
+      break;
     case 'VIDEO_KYC_DRIVER_JOINED':
       io.to('admin').emit('ADMIN_VIDEO_KYC_DRIVER_JOINED', data);
       break;

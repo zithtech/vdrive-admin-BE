@@ -288,7 +288,6 @@ export const DriverManagementController = {
       const { id } = req.params;
       const { kyc_status } = req.body || {};
 
-      const status = kyc_status === 'verified' ? 'active' : undefined;
       await DriverManagementRepository.verifyDriver(id, kyc_status || 'verified');
 
       const updatedDriver = await DriverManagementRepository.findById(id);
@@ -298,14 +297,23 @@ export const DriverManagementController = {
           driverId: updatedDriver.id,
           vdriveId: updatedDriver.t2driver,
           status: updatedDriver.status,
+          onboarding_status: updatedDriver.onboarding_status,
           kyc_status: updatedDriver.kyc_status,
-          reason: kyc_status === 'verified' ? 'KYC Verified' : 'KYC Rejected',
+          reason:
+            kyc_status === 'verified'
+              ? updatedDriver.status === 'active'
+                ? 'Onboarding Completed'
+                : 'Documents Approved'
+              : 'KYC Rejected',
         });
       }
 
       return res.status(200).json({
         success: true,
-        message: `Driver ${kyc_status || 'verified'} successfully`,
+        message:
+          updatedDriver?.status === 'active'
+            ? 'Driver verified and activated successfully'
+            : `Documents approved (${updatedDriver?.onboarding_status || 'DOCUMENTS_APPROVED'})`,
         data: updatedDriver,
       });
     } catch (error) {

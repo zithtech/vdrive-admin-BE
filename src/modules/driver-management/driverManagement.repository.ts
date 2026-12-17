@@ -83,10 +83,153 @@ const transformDriverUrls = (driver: any) => {
   return driver;
 };
 
+const PRE_KYC_ONBOARDING_STATUSES = new Set([
+  'PENDING',
+  'PHONE_VERIFIED',
+  'PROFILE_COMPLETED',
+  'ADDRESS_COMPLETED',
+  'DOCS_UPLOADING',
+  'DOCS_SUBMITTED',
+  'DOCS_REJECTED',
+]);
+
+const POST_VIDEO_KYC_ONBOARDING_STATUSES = new Set([
+  'KYC_VERIFIED',
+  'DRIVING_TEST_INTRO',
+  'DRIVING_TEST_ELIGIBLE',
+  'DRIVING_TEST_IN_PROGRESS',
+  'DRIVING_TEST_SUBMITTED',
+  'DRIVING_TEST_PENDING_APPROVAL',
+  'DRIVING_TEST_RETEST_REQUIRED',
+  'DRIVING_TEST_RETEST',
+  'ONBOARDING_COMPLETED',
+  'SUBSCRIPTION_ACTIVE',
+  'ACTIVE',
+]);
+
+const COMPLETED_ONBOARDING_STATUSES = new Set([
+  'ONBOARDING_COMPLETED',
+  'SUBSCRIPTION_ACTIVE',
+  'ACTIVE',
+]);
+
+const MANDATORY_DOC_TYPES = ['aadhaar_card', 'driving_license', 'pan_card', 'profile_selfie'];
+
+const DRIVER_STAGE_SUBQUERIES = `
+       (SELECT json_build_object(
+           'session_id', vks.session_id,
+           'status', vks.status,
+           'remarks', vks.remarks,
+           'started_at', vks.started_at,
+           'ended_at', vks.ended_at,
+           'updated_at', vks.updated_at
+         )
+         FROM video_kyc_sessions vks
+         WHERE vks.driver_id = d.id
+         ORDER BY vks.created_at DESC
+         LIMIT 1
+       ) as video_kyc,
+       (SELECT json_build_object(
+           'session_id', dts.id,
+           'status', dts.status,
+           'drive_score', dts.drive_score,
+           'auto_verdict', dts.auto_verdict,
+           'admin_decision', dts.admin_decision,
+           'completed_at', dts.completed_at,
+           'reviewed_at', dts.reviewed_at,
+           'updated_at', dts.updated_at
+         )
+         FROM driving_test_sessions dts
+         WHERE dts.driver_id = d.id
+         ORDER BY dts.created_at DESC
+         LIMIT 1
+       ) as driving_test`;
+
 export class DriverManagementRepository {
+  static async resolveUuid(id: string): Promise<string> {
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (uuidRegex.test(id)) return id;
+    const res = await query('SELECT id FROM drivers WHERE t2d_id = $1 AND is_deleted = false LIMIT 1', [
+      id,
+    ]);
+    return res.rows[0]?.id || id;
+  }
+
+  static async getStageCompletionState(driverId: string): Promise<{
+    driver: any | null;
+    docsVerified: boolean;
+    videoKycVerified: boolean;
+    drivingTestApproved: boolean;
+    allStagesCompleted: boolean;
+  }> {
+    const uuid = await this.resolveUuid(driverId);
+    const driverRes = await query('SELECT * FROM drivers WHERE id = $1 AND is_deleted = false LIMIT 1', [
+      uuid,
+    ]);
+    const driver = driverRes.rows[0] || null;
+    if (!driver) {
+      return {
+        driver: null,
+        docsVerified: false,
+        videoKycVerified: false,
+        drivingTestApproved: false,
+        allStagesCompleted: false,
+      };
+    }
+
+    const docsRes = await query(
+      'SELECT document_type, status FROM driver_documents WHERE driver_id = $1',
+      [uuid]
+    );
+    const docsMap = new Map<string, string>();
+    for (const d of docsRes.rows) {
+      const normalizedType = String(d.document_type || '')
+        .toLowerCase()
+        .replace('aadhar_card', 'aadhaar_card');
+      docsMap.set(normalizedType, String(d.status || '').toLowerCase());
+    }
+    const docsVerified = MANDATORY_DOC_TYPES.every((t) => docsMap.get(t) === 'verified');
+
+    const kycRes = await query(
+      `SELECT status FROM video_kyc_sessions WHERE driver_id = $1 ORDER BY created_at DESC LIMIT 1`,
+      [uuid]
+    );
+    const latestKycStatus = String(kycRes.rows[0]?.status || '').toUpperCase();
+    const currentOnboarding = String(driver.onboarding_status || '').toUpperCase();
+    const videoKycVerified =
+      latestKycStatus === 'COMPLETED' || POST_VIDEO_KYC_ONBOARDING_STATUSES.has(currentOnboarding);
+
+    const testRes = await query(
+      `SELECT status, admin_decision FROM driving_test_sessions WHERE driver_id = $1 ORDER BY created_at DESC LIMIT 1`,
+      [uuid]
+    );
+    const latestTestDecision = String(testRes.rows[0]?.admin_decision || '').toUpperCase();
+    const drivingTestApproved =
+      latestTestDecision === 'APPROVED' || COMPLETED_ONBOARDING_STATUSES.has(currentOnboarding);
+
+    const allStagesCompleted = docsVerified && videoKycVerified && drivingTestApproved;
+    return {
+      driver,
+      docsVerified,
+      videoKycVerified,
+      drivingTestApproved,
+      allStagesCompleted,
+    };
+  }
+
   static async findAll(limit: number = 50, offset: number = 0) {
     const result = await query(
       `SELECT d.*, d.t2d_id as t2driver,
+       (SELECT json_build_object(
+           'available_balance', COALESCE(drw.available_balance, 0),
+           'total_credited', COALESCE(drw.total_credited, 0),
+           'total_deducted', COALESCE(drw.total_deducted, 0),
+           'last_recharge_at', drw.last_recharge_at
+         )
+         FROM driver_ride_wallets drw
+         WHERE drw.driver_id = d.id
+         LIMIT 1
+       ) as ride_wallet,
        (SELECT json_build_object(
            'plan_name', rp.plan_name,
            'expiry_date', ds.expiry_date,
@@ -111,7 +254,8 @@ export class DriverManagementRepository {
          ))
          FROM driver_documents dd
          WHERE dd.driver_id = d.id
-       ) as documents
+       ) as documents,
+${DRIVER_STAGE_SUBQUERIES}
        FROM drivers d
        WHERE d.is_deleted = false 
        ORDER BY d.created_at DESC LIMIT $1 OFFSET $2`,
@@ -157,10 +301,41 @@ export class DriverManagementRepository {
     if (result.rows.length === 0) return null;
     const driver = result.rows[0];
 
-    // Fetch documents for the driver
-    const documentsResult = await query(`SELECT * FROM driver_documents WHERE driver_id = $1`, [
-      driver.id,
+    const rideWalletRes = await query(
+      `SELECT available_balance, total_credited, total_deducted, last_recharge_at
+       FROM driver_ride_wallets WHERE driver_id = $1 LIMIT 1`,
+      [driver.id]
+    );
+    driver.ride_wallet = rideWalletRes.rows[0] || {
+      available_balance: 0,
+      total_credited: 0,
+      total_deducted: 0,
+      last_recharge_at: null,
+    };
+
+    // Fetch documents, Video KYC, and Driving Test stages for the driver
+    const [documentsResult, kycSessionRes, drivingTestRes] = await Promise.all([
+      query(`SELECT * FROM driver_documents WHERE driver_id = $1`, [driver.id]),
+      query(
+        `SELECT session_id, status, remarks, started_at, ended_at, updated_at
+         FROM video_kyc_sessions
+         WHERE driver_id = $1
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        [driver.id]
+      ),
+      query(
+        `SELECT id AS session_id, status, drive_score, auto_verdict, admin_decision, completed_at, reviewed_at, updated_at
+         FROM driving_test_sessions
+         WHERE driver_id = $1
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        [driver.id]
+      ),
     ]);
+
+    driver.video_kyc = kycSessionRes.rows[0] || null;
+    driver.driving_test = drivingTestRes.rows[0] || null;
 
     driver.documents = documentsResult.rows.map((doc) => {
       let urlObj = doc.document_url;
@@ -238,6 +413,12 @@ export class DriverManagementRepository {
     const mandatoryTypes = ['aadhaar_card', 'driving_license', 'pan_card', 'profile_selfie'];
     const mandatoryDocs = docs.filter((d) => mandatoryTypes.includes(d.document_type));
 
+    const currentRes = await query(
+      'SELECT onboarding_status, status FROM drivers WHERE id = $1 LIMIT 1',
+      [driverId]
+    );
+    const currentOnboarding = String(currentRes.rows[0]?.onboarding_status || '').toUpperCase();
+
     let overallStatus = 'pending';
     let onboardingStatusUpdate = null;
 
@@ -248,10 +429,15 @@ export class DriverManagementRepository {
 
     if (allVerified) {
       overallStatus = 'verified';
-      onboardingStatusUpdate = 'DOCUMENTS_APPROVED';
+      // Only move to DOCUMENTS_APPROVED when still in pre-KYC docs state; preserve later Video KYC / Driving Test / Completed stages
+      if (!currentOnboarding || PRE_KYC_ONBOARDING_STATUSES.has(currentOnboarding)) {
+        onboardingStatusUpdate = 'DOCUMENTS_APPROVED';
+      }
     } else if (anyRejected) {
       overallStatus = 'rejected';
-      onboardingStatusUpdate = 'DOCS_REJECTED';
+      if (!COMPLETED_ONBOARDING_STATUSES.has(currentOnboarding)) {
+        onboardingStatusUpdate = 'DOCS_REJECTED';
+      }
     }
 
     const kycData = {
@@ -310,6 +496,16 @@ export class DriverManagementRepository {
     const result = await query(
       `SELECT d.*, d.t2d_id as t2driver,
        (SELECT json_build_object(
+           'available_balance', COALESCE(drw.available_balance, 0),
+           'total_credited', COALESCE(drw.total_credited, 0),
+           'total_deducted', COALESCE(drw.total_deducted, 0),
+           'last_recharge_at', drw.last_recharge_at
+         )
+         FROM driver_ride_wallets drw
+         WHERE drw.driver_id = d.id
+         LIMIT 1
+       ) as ride_wallet,
+       (SELECT json_build_object(
            'plan_name', rp.plan_name,
            'expiry_date', ds.expiry_date,
            'status', ds.status,
@@ -333,7 +529,8 @@ export class DriverManagementRepository {
          ))
          FROM driver_documents dd
          WHERE dd.driver_id = d.id
-       ) as documents
+       ) as documents,
+${DRIVER_STAGE_SUBQUERIES}
        FROM drivers d
        WHERE (d.first_name ILIKE $1 OR d.last_name ILIKE $1 OR d.phone_number ILIKE $1 OR d.email ILIKE $1 OR d.t2d_id ILIKE $1 OR d.id::text ILIKE $1)
        AND d.is_deleted = false 
@@ -378,10 +575,24 @@ export class DriverManagementRepository {
     const isUuid = uuidRegex.test(id);
     const idColumn = isUuid ? 'id' : 't2d_id';
 
-    const onboardingUpdate =
-      status === 'active'
-        ? ", onboarding_status = 'ONBOARDING_COMPLETED', documents_submitted = true"
-        : '';
+    let onboardingUpdate = '';
+    if (status === 'active') {
+      const stageState = await this.getStageCompletionState(id);
+      const currentOnboarding = String(stageState.driver?.onboarding_status || '').toUpperCase();
+      const alreadyCompleted =
+        COMPLETED_ONBOARDING_STATUSES.has(currentOnboarding) ||
+        (!currentOnboarding && Number(stageState.driver?.total_trips || 0) > 0);
+
+      if (!alreadyCompleted && !stageState.allStagesCompleted) {
+        const err: any = new Error(
+          'Driver can only be activated after Documents, Video KYC, and Driving Test are all approved'
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+
+      onboardingUpdate = ", onboarding_status = 'ONBOARDING_COMPLETED', documents_submitted = true";
+    }
 
     await query(
       `UPDATE drivers SET status = $1, status_reason = $2, updated_at = NOW() ${onboardingUpdate} WHERE ${idColumn} = $3`,
@@ -401,23 +612,33 @@ export class DriverManagementRepository {
     });
 
     if (kycStatus === 'verified') {
-      await query(
-        `UPDATE drivers SET kyc = COALESCE(kyc, '{}'::jsonb) || $1, status = 'active', documents_submitted = true, onboarding_status = 'ONBOARDING_COMPLETED', updated_at = NOW() WHERE ${idColumn} = $2`,
-        [kycData, id]
-      );
+      const internalId = await this.resolveUuid(id);
 
-      // We need the internal UUID for the documents update if we don't have it
-      let internalId = id;
-      if (!isUuid) {
-        const driver = await query('SELECT id FROM drivers WHERE t2d_id = $1', [id]);
-        if (driver.rows.length > 0) internalId = driver.rows[0].id;
-      }
-
-      // Auto-approve all documents when driver is verified
+      // Verify all documents first so stage check reflects latest state
       await query(
         "UPDATE driver_documents SET status = 'verified', verified_at = NOW() WHERE driver_id = $1",
         [internalId]
       );
+
+      const stageState = await this.getStageCompletionState(internalId);
+      const currentOnboarding = String(stageState.driver?.onboarding_status || '').toUpperCase();
+
+      if (stageState.allStagesCompleted) {
+        await query(
+          `UPDATE drivers SET kyc = COALESCE(kyc, '{}'::jsonb) || $1, status = 'active', documents_submitted = true, onboarding_status = 'ONBOARDING_COMPLETED', updated_at = NOW() WHERE ${idColumn} = $2`,
+          [kycData, id]
+        );
+      } else {
+        // Stage 1 (Documents Approved): keep driver in pending_verification until Video KYC and Driving Test complete
+        const nextOnboarding =
+          !currentOnboarding || PRE_KYC_ONBOARDING_STATUSES.has(currentOnboarding)
+            ? 'DOCUMENTS_APPROVED'
+            : currentOnboarding;
+        await query(
+          `UPDATE drivers SET kyc = COALESCE(kyc, '{}'::jsonb) || $1, status = 'pending_verification', documents_submitted = true, onboarding_status = $3, updated_at = NOW() WHERE ${idColumn} = $2`,
+          [kycData, id, nextOnboarding]
+        );
+      }
     } else {
       await query(
         `UPDATE drivers SET kyc = COALESCE(kyc, '{}'::jsonb) || $1, updated_at = NOW() WHERE ${idColumn} = $2`,

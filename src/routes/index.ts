@@ -31,6 +31,7 @@ import supportManagementRoutes from '../modules/support-management/supportManage
 import { enquiryPublicRoutes, enquiryAdminRoutes } from '../modules/enquiry-management/enquiryManagement.routes';
 import kycRoutes from '../modules/kyc/kyc.routes';
 import drivingTestRoutes from '../modules/driving-test/driving-test.routes';
+import rideWalletAdminRoutes from '../modules/ride-wallet/rideWallet.routes';
 
 const router = Router();
 
@@ -66,6 +67,7 @@ router.use('/trip-verification', tripVerificationRoutes);
 router.use('/generate-presigned-url', s3Routes);
 router.use('/driver-reconciliation', driverReconciliationRoutes);
 router.use('/recharge-plans', rechargePlanRoutes);
+router.use('/ride-wallet', rideWalletAdminRoutes);
 router.use('/promos', promoRoutes);
 router.use('/pricing-fare-rules', pricingFareRulesRoutes);
 router.use('/sos', sosManagementRoutes);
