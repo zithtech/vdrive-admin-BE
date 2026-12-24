@@ -31,6 +31,10 @@ interface Config {
   internalServiceApiKey: string;
   internalServiceSecret: string;
   internalSecret: string;
+  /** Server-side Google Maps Platform key with the Routes API enabled. Empty = use app-sent route data. */
+  googleMapsApiKey: string;
+  /** When true, /api/pricing/* rejects calls without the internal service key (otherwise it only logs). */
+  pricingEnforceServiceKey: boolean;
   email: {
     service: string;
     user: string;
@@ -68,6 +72,8 @@ const config: Config = {
   internalServiceApiKey: process.env.INTERNAL_SERVICE_API_KEY || '',
   internalServiceSecret: process.env.INTERNAL_SERVICE_SECRET || '',
   internalSecret: process.env.INTERNAL_SECRET || '',
+  googleMapsApiKey: process.env.GOOGLE_MAPS_API_KEY || '',
+  pricingEnforceServiceKey: process.env.PRICING_ENFORCE_SERVICE_KEY === 'true',
   email: {
     service: process.env.EMAIL_SERVICE || 'gmail',
     user: process.env.EMAIL_USER || '',

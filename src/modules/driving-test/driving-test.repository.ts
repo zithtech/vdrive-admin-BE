@@ -223,6 +223,7 @@ export class DrivingTestRepository {
         d.last_name,
         d.phone_number,
         d.email,
+        d.t2d_id as t2driver,
         d.profile_pic_url,
         d.onboarding_status as driver_onboarding_status,
         r.title as route_title,
@@ -287,13 +288,14 @@ export class DrivingTestRepository {
          d.last_name,
          d.phone_number,
          d.email,
+         d.t2d_id as t2driver,
          d.profile_pic_url,
          d.onboarding_status as driver_onboarding_status,
          r.title as route_title,
          r.city as route_city,
          r.checkpoints as route_checkpoints
        FROM driving_test_sessions s
-       JOIN drivers d ON d.id = s.driver_id
+       LEFT JOIN drivers d ON d.id = s.driver_id
        LEFT JOIN driving_test_routes r ON r.id = s.route_id
        WHERE s.id = $1`,
       [sessionId]
@@ -328,7 +330,7 @@ export class DrivingTestRepository {
     })) as any;
   }
 
-  public static async findTelemetryBySessionId(sessionId: string, limit: number = 400): Promise<DrivingTelemetryPoint[]> {
+  public static async findTelemetryBySessionId(sessionId: string, limit: number = 2000): Promise<DrivingTelemetryPoint[]> {
     await this.ensureTables();
     const res = await query(
       `SELECT * FROM driving_test_telemetry 
@@ -338,6 +340,30 @@ export class DrivingTestRepository {
       [sessionId, limit]
     );
     return res.rows.map(r => ({
+      id: r.id,
+      sessionId: r.session_id,
+      timestamp: Number(r.timestamp),
+      latitude: Number(r.latitude),
+      longitude: Number(r.longitude),
+      speedKmh: Number(r.speed_kmh),
+      heading: Number(r.heading),
+      accuracy: Number(r.accuracy),
+      flaggedEvent: r.flagged_event,
+      createdAt: r.created_at,
+    }));
+  }
+
+  public static async findFlaggedTelemetryBySessionId(sessionId: string): Promise<DrivingTelemetryPoint[]> {
+    await this.ensureTables();
+    const res = await query(
+      `SELECT * FROM driving_test_telemetry
+       WHERE session_id = $1
+         AND flagged_event IS NOT NULL
+         AND flagged_event <> 'NONE'
+       ORDER BY timestamp ASC`,
+      [sessionId]
+    );
+    return res.rows.map((r) => ({
       id: r.id,
       sessionId: r.session_id,
       timestamp: Number(r.timestamp),

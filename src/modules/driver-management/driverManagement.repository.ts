@@ -10,7 +10,7 @@ const transformUrl = (url: string) => {
   return url;
 };
 
-const transformDriverUrls = (driver: any) => {
+export const transformDriverUrls = (driver: any) => {
   // 1. Resolve raw profile URL from possible fields
   const rawProfile = driver.profile_pic_url || driver.profilePicUrl || driver.profile_picture;
   let resolvedUrl = null;

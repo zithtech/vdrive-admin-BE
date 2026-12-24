@@ -4,9 +4,10 @@ import jwt from 'jsonwebtoken';
 import config from '../config';
 import { logger } from '../shared/logger';
 import { AuthRepository } from '../modules/auth/auth.repository';
-import { notifyUserBackend } from '../shared/eventBus';
+import { notifyUserBackend, LIVE_MAP_ROOM } from '../shared/eventBus';
 import { createAdapter } from '@socket.io/redis-adapter';
 import { getRedisClient } from '../shared/redis';
+import { transformPermissions } from '../utilities/permission.helper';
 
 interface AuthToken {
   id: string;
@@ -82,6 +83,34 @@ export const initSocket = (httpServer: HttpServer): Server => {
       socket.join('admin');
 
       logger.info(`🔐 Admin socket ${socket.id} joined admin room`);
+    });
+
+    // Live driver map: high-frequency GPS + driver status events. Only sockets with
+    // drivers.read join, and only while a map is open (keeps GPS traffic off other tabs).
+    socket.on('JOIN_LIVE_MAP', async (_data: unknown, ack?: (res: { ok: boolean; reason?: string }) => void) => {
+      const reply = typeof _data === 'function' ? (_data as typeof ack) : ack;
+      try {
+        const user = socket.data.user;
+        let allowed = user?.role === 'super_admin';
+        if (!allowed && user?.id) {
+          const perms = transformPermissions(await AuthRepository.getUserPermissions(user.id));
+          allowed = perms.drivers?.read === true;
+        }
+        if (!allowed) {
+          logger.warn(`🚫 Socket ${socket.id} (${userName}) denied live map: missing drivers.read`);
+          reply?.({ ok: false, reason: 'FORBIDDEN' });
+          return;
+        }
+        socket.join(LIVE_MAP_ROOM);
+        reply?.({ ok: true });
+      } catch (err) {
+        logger.error(`Live map join failed for socket ${socket.id}:`, err);
+        reply?.({ ok: false, reason: 'SERVER_ERROR' });
+      }
+    });
+
+    socket.on('LEAVE_LIVE_MAP', () => {
+      socket.leave(LIVE_MAP_ROOM);
     });
 
     logger.info(`🔌 Socket connected: ${socket.id} (User: ${userName} | ID: ${userId})`);

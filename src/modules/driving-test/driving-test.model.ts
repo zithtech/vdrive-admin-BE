@@ -29,6 +29,11 @@ export enum InfractionType {
   NONE = 'NONE',
   HARSH_BRAKE = 'HARSH_BRAKE',
   RAPID_ACCEL = 'RAPID_ACCEL',
+  OVERSPEED = 'OVERSPEED',
+  SHARP_TURN = 'SHARP_TURN',
+  OUT_OF_GROUND = 'OUT_OF_GROUND',
+  MOUNT_MOVED = 'MOUNT_MOVED',
+  MOCK_GPS_DETECTED = 'MOCK_GPS_DETECTED',
   SPEED_LIMIT_BREACH = 'SPEED_LIMIT_BREACH',
   SIGNAL_STOP_BREACH = 'SIGNAL_STOP_BREACH',
   ROUTE_DEVIATION = 'ROUTE_DEVIATION',
@@ -50,6 +55,10 @@ export interface InfractionsCount {
   rapidAccels: number;
   overspeeds: number;
   signalViolations: number;
+  sharpTurns?: number;
+  outOfGround?: number;
+  mountMoved?: number;
+  mockGps?: number;
   routeDeviations?: number;
   phoneHandlingEvents?: number;
 }

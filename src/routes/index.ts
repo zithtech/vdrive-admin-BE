@@ -14,6 +14,7 @@ import driverReconciliationRoutes from '../modules/driver-reconciliation/driverR
 import rechargePlanRoutes from '../modules/rechargePlan/rechargePlan.routes';
 import pricingFareRulesRoutes from '../modules/pricing-fare-rules/pricingFareRules.routes';
 import driverManagementRoutes, { driverPublicRoutes } from '../modules/driver-management/driverManagement.routes';
+import liveTrackingRoutes from '../modules/live-tracking/liveTracking.routes';
 import sosManagementRoutes from '../modules/sos-management/sosManagement.routes';
 import webhookRoutes from '../modules/webhooks/webhook.routes';
 import { isServiceAuthenticated } from '../shared/serviceAuthentication';
@@ -32,6 +33,8 @@ import { enquiryPublicRoutes, enquiryAdminRoutes } from '../modules/enquiry-mana
 import kycRoutes from '../modules/kyc/kyc.routes';
 import drivingTestRoutes from '../modules/driving-test/driving-test.routes';
 import rideWalletAdminRoutes from '../modules/ride-wallet/rideWallet.routes';
+import mainWalletRoutes from '../modules/main-wallet/mainWallet.routes';
+import ridePricingRoutes from '../modules/ride-pricing/ridePricing.routes';
 
 const router = Router();
 
@@ -60,6 +63,7 @@ router.use('/packages', packageRoutes);
 router.use('/admin-users', userRoutes);
 router.use('/users', userManagementRoutes);
 router.use('/drivers', driverManagementRoutes);
+router.use('/live-tracking', liveTrackingRoutes);
 import tripVerificationRoutes from '../modules/trip-management/tripVerification.routes';
 
 router.use('/trips', tripManagementRoutes);
@@ -68,8 +72,10 @@ router.use('/generate-presigned-url', s3Routes);
 router.use('/driver-reconciliation', driverReconciliationRoutes);
 router.use('/recharge-plans', rechargePlanRoutes);
 router.use('/ride-wallet', rideWalletAdminRoutes);
+router.use('/main-wallet', mainWalletRoutes);
 router.use('/promos', promoRoutes);
 router.use('/pricing-fare-rules', pricingFareRulesRoutes);
+router.use('/ride-pricing', ridePricingRoutes);
 router.use('/sos', sosManagementRoutes);
 router.use('/triptransactions', tripTransactionManagementRoutes);
 router.use('/taxes', taxRoutes);

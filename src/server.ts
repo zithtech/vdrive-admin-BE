@@ -30,13 +30,24 @@ async function startServer() {
     initUserEventSubscriber(io); // subscribe to events from the user backend (Redis pub/sub)
     initSubscriptionScheduler();
 
+    let shuttingDown = false;
     const shutdown = (signal: string) => {
+      if (shuttingDown) return;
+      shuttingDown = true;
       logger.info(`${signal} received, shutting down gracefully`);
+      // Open admin WebSockets / keep-alive connections would keep server.close() waiting
+      // forever (and block ts-node-dev restarts): disconnect them, and force-exit after 5 s.
+      setTimeout(() => {
+        logger.warn('Graceful shutdown timed out; forcing exit');
+        process.exit(0);
+      }, 5000).unref();
+      io.close();
       server.close(async () => {
         await disconnectRedis();
         logger.info('Process terminated');
         process.exit(0);
       });
+      server.closeIdleConnections?.();
     };
 
     process.on('SIGTERM', () => shutdown('SIGTERM'));
