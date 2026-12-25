@@ -29,11 +29,14 @@ import promoRoutes from '../modules/promo-management/promo.routes';
 import notificationRoutes from '../modules/notification-management/notification.routes';
 import rolesRoutes from '../modules/roles/roles.routes';
 import supportManagementRoutes from '../modules/support-management/supportManagement.routes';
+import callManagementRoutes, { telephonyPublicRoutes } from '../modules/call-management/callManagement.routes';
 import { enquiryPublicRoutes, enquiryAdminRoutes } from '../modules/enquiry-management/enquiryManagement.routes';
 import kycRoutes from '../modules/kyc/kyc.routes';
 import drivingTestRoutes from '../modules/driving-test/driving-test.routes';
 import rideWalletAdminRoutes from '../modules/ride-wallet/rideWallet.routes';
 import mainWalletRoutes from '../modules/main-wallet/mainWallet.routes';
+import financeRoutes from '../modules/finance/finance.routes';
+import revenueRoutes from '../modules/revenue/revenue.routes';
 import ridePricingRoutes from '../modules/ride-pricing/ridePricing.routes';
 
 const router = Router();
@@ -53,6 +56,7 @@ router.use('/enquiries', enquiryPublicRoutes);
 
 router.use('/public/drivers', driverPublicRoutes);
 router.use('/public/s3', s3PublicRoutes);
+router.use('/telephony', telephonyPublicRoutes);
 
 router.use(isAuthenticated);
 
@@ -73,6 +77,8 @@ router.use('/driver-reconciliation', driverReconciliationRoutes);
 router.use('/recharge-plans', rechargePlanRoutes);
 router.use('/ride-wallet', rideWalletAdminRoutes);
 router.use('/main-wallet', mainWalletRoutes);
+router.use('/finance', financeRoutes);
+router.use('/revenue', revenueRoutes);
 router.use('/promos', promoRoutes);
 router.use('/pricing-fare-rules', pricingFareRulesRoutes);
 router.use('/ride-pricing', ridePricingRoutes);
@@ -85,6 +91,7 @@ router.use('/referrals', referralManagementRoutes);
 router.use('/notification-management', notificationRoutes);
 router.use('/roles', rolesRoutes);
 router.use('/support-management', supportManagementRoutes);
+router.use('/call-management', callManagementRoutes);
 router.use('/enquiries', enquiryAdminRoutes);
 router.use('/kyc/video', kycRoutes);
 router.use('/admin/driving-tests', drivingTestRoutes);

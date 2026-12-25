@@ -145,6 +145,67 @@ const DRIVER_STAGE_SUBQUERIES = `
          LIMIT 1
        ) as driving_test`;
 
+/** Columns every driver-list query returns (wallet, plan, documents, KYC and test stages). */
+export const DRIVER_LIST_COLUMNS = `d.*, d.t2d_id as t2driver,
+       (SELECT json_build_object(
+           'available_balance', COALESCE(drw.available_balance, 0),
+           'total_credited', COALESCE(drw.total_credited, 0),
+           'total_deducted', COALESCE(drw.total_deducted, 0),
+           'last_recharge_at', drw.last_recharge_at
+         )
+         FROM driver_ride_wallets drw
+         WHERE drw.driver_id = d.id
+         LIMIT 1
+       ) as ride_wallet,
+       (SELECT json_build_object(
+           'plan_name', rp.plan_name,
+           'expiry_date', ds.expiry_date,
+           'status', ds.status,
+           'billing_cycle', ds.billing_cycle,
+           'start_date', ds.start_date
+         )
+         FROM driver_subscriptions ds
+         JOIN recharge_plans rp ON ds.plan_id = rp.id
+         WHERE ds.driver_id = d.id AND ds.status = 'active'
+         LIMIT 1
+       ) as active_subscription,
+       (SELECT json_agg(json_build_object(
+           'document_id', dd.id,
+           'document_type', dd.document_type,
+           'document_number', dd.document_number,
+           'document_url', dd.document_url,
+           'license_status', dd.status,
+           'expiry_date', dd.expiry_date,
+           'ocr_extracted_expiry', dd.ocr_extracted_expiry,
+           'extracted_data', dd.extracted_data,
+           'rejection_reason', dd.rejection_reason
+         ))
+         FROM driver_documents dd
+         WHERE dd.driver_id = d.id
+       ) as documents,
+${DRIVER_STAGE_SUBQUERIES}`;
+
+/** Shapes one driver-list row for the admin UI. */
+export const mapDriverListRow = (row: any) => {
+  const documents = (row.documents || []).map((doc: any) => {
+    let urlObj = doc.document_url;
+    try {
+      if (typeof urlObj === 'string' && urlObj.startsWith('{')) {
+        urlObj = JSON.parse(urlObj);
+      }
+    } catch (e) {}
+    return { ...doc, document_url: urlObj };
+  });
+
+  return transformDriverUrls({
+    ...row,
+    documents,
+    payments: {
+      total_earnings: parseFloat(row.total_earnings || 0),
+    },
+  });
+};
+
 export class DriverManagementRepository {
   static async resolveUuid(id: string): Promise<string> {
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -219,43 +280,7 @@ export class DriverManagementRepository {
 
   static async findAll(limit: number = 50, offset: number = 0) {
     const result = await query(
-      `SELECT d.*, d.t2d_id as t2driver,
-       (SELECT json_build_object(
-           'available_balance', COALESCE(drw.available_balance, 0),
-           'total_credited', COALESCE(drw.total_credited, 0),
-           'total_deducted', COALESCE(drw.total_deducted, 0),
-           'last_recharge_at', drw.last_recharge_at
-         )
-         FROM driver_ride_wallets drw
-         WHERE drw.driver_id = d.id
-         LIMIT 1
-       ) as ride_wallet,
-       (SELECT json_build_object(
-           'plan_name', rp.plan_name,
-           'expiry_date', ds.expiry_date,
-           'status', ds.status,
-           'billing_cycle', ds.billing_cycle,
-           'start_date', ds.start_date
-         )
-         FROM driver_subscriptions ds
-         JOIN recharge_plans rp ON ds.plan_id = rp.id
-         WHERE ds.driver_id = d.id AND ds.status = 'active'
-         LIMIT 1
-       ) as active_subscription,
-       (SELECT json_agg(json_build_object(
-           'document_id', dd.id,
-           'document_type', dd.document_type,
-           'document_number', dd.document_number,
-           'document_url', dd.document_url,
-           'license_status', dd.status,
-           'expiry_date', dd.expiry_date,
-           'extracted_data', dd.extracted_data,
-           'rejection_reason', dd.rejection_reason
-         ))
-         FROM driver_documents dd
-         WHERE dd.driver_id = d.id
-       ) as documents,
-${DRIVER_STAGE_SUBQUERIES}
+      `SELECT ${DRIVER_LIST_COLUMNS}
        FROM drivers d
        WHERE d.is_deleted = false 
        ORDER BY d.created_at DESC LIMIT $1 OFFSET $2`,
@@ -265,26 +290,7 @@ ${DRIVER_STAGE_SUBQUERIES}
     const countResult = await query('SELECT COUNT(*) FROM drivers WHERE is_deleted = false');
 
     return {
-      drivers: result.rows.map((row: any) => {
-        let documents = row.documents || [];
-        documents = documents.map((doc: any) => {
-          let urlObj = doc.document_url;
-          try {
-            if (typeof urlObj === 'string' && urlObj.startsWith('{')) {
-              urlObj = JSON.parse(urlObj);
-            }
-          } catch (e) {}
-          return { ...doc, document_url: urlObj };
-        });
-
-        return transformDriverUrls({
-          ...row,
-          documents,
-          payments: {
-            total_earnings: parseFloat(row.total_earnings || 0),
-          },
-        });
-      }),
+      drivers: result.rows.map(mapDriverListRow),
       total: parseInt(countResult.rows[0].count),
     };
   }
@@ -352,6 +358,7 @@ ${DRIVER_STAGE_SUBQUERIES}
         document_url: urlObj, // Return the raw object (which might have .front and .back)
         license_status: doc.status || 'pending',
         expiry_date: doc.expiry_date,
+        ocr_extracted_expiry: doc.ocr_extracted_expiry,
         extracted_data: doc.extracted_data,
         rejection_reason: doc.rejection_reason,
       };
@@ -494,43 +501,7 @@ ${DRIVER_STAGE_SUBQUERIES}
   static async search(searchTerm: string, limit: number = 50, offset: number = 0) {
     const ilikeTerm = `%${searchTerm}%`;
     const result = await query(
-      `SELECT d.*, d.t2d_id as t2driver,
-       (SELECT json_build_object(
-           'available_balance', COALESCE(drw.available_balance, 0),
-           'total_credited', COALESCE(drw.total_credited, 0),
-           'total_deducted', COALESCE(drw.total_deducted, 0),
-           'last_recharge_at', drw.last_recharge_at
-         )
-         FROM driver_ride_wallets drw
-         WHERE drw.driver_id = d.id
-         LIMIT 1
-       ) as ride_wallet,
-       (SELECT json_build_object(
-           'plan_name', rp.plan_name,
-           'expiry_date', ds.expiry_date,
-           'status', ds.status,
-           'billing_cycle', ds.billing_cycle,
-           'start_date', ds.start_date
-         )
-         FROM driver_subscriptions ds
-         JOIN recharge_plans rp ON ds.plan_id = rp.id
-         WHERE ds.driver_id = d.id AND ds.status = 'active'
-         LIMIT 1
-       ) as active_subscription,
-       (SELECT json_agg(json_build_object(
-           'document_id', dd.id,
-           'document_type', dd.document_type,
-           'document_number', dd.document_number,
-           'document_url', dd.document_url,
-           'license_status', dd.status,
-           'expiry_date', dd.expiry_date,
-           'extracted_data', dd.extracted_data,
-           'rejection_reason', dd.rejection_reason
-         ))
-         FROM driver_documents dd
-         WHERE dd.driver_id = d.id
-       ) as documents,
-${DRIVER_STAGE_SUBQUERIES}
+      `SELECT ${DRIVER_LIST_COLUMNS}
        FROM drivers d
        WHERE (d.first_name ILIKE $1 OR d.last_name ILIKE $1 OR d.phone_number ILIKE $1 OR d.email ILIKE $1 OR d.t2d_id ILIKE $1 OR d.id::text ILIKE $1)
        AND d.is_deleted = false 
@@ -546,26 +517,7 @@ ${DRIVER_STAGE_SUBQUERIES}
     );
 
     return {
-      drivers: result.rows.map((row: any) => {
-        let documents = row.documents || [];
-        documents = documents.map((doc: any) => {
-          let urlObj = doc.document_url;
-          try {
-            if (typeof urlObj === 'string' && urlObj.startsWith('{')) {
-              urlObj = JSON.parse(urlObj);
-            }
-          } catch (e) {}
-          return { ...doc, document_url: urlObj };
-        });
-
-        return transformDriverUrls({
-          ...row,
-          documents,
-          payments: {
-            total_earnings: parseFloat(row.total_earnings || 0),
-          },
-        });
-      }),
+      drivers: result.rows.map(mapDriverListRow),
       total: parseInt(countResult.rows[0].count),
     };
   }
@@ -762,11 +714,7 @@ ${DRIVER_STAGE_SUBQUERIES}
         }
       }
 
-      // 3. Generate a unique t2driver
-      const vdriveIdResult = await client.query(
-        "SELECT 'VD-' || LPAD(CAST(COALESCE(MAX(CAST(SUBSTRING(t2d_id FROM 4) AS INTEGER)), 0) + 1 AS TEXT), 7, '0') as next_id FROM drivers WHERE t2d_id LIKE 'VD-%'"
-      );
-      const vdriveId = vdriveIdResult.rows[0]?.next_id || 'VD-0000001';
+      // 3. The T2Drive ID (T2D-0158, …) is assigned by the database trigger when t2d_id is NULL.
 
       // 4. Insert the driver
       const full_name = `${data.first_name} ${data.last_name}`.trim();
@@ -788,7 +736,7 @@ ${DRIVER_STAGE_SUBQUERIES}
           $11, 'active', 'ONBOARDING_COMPLETED', true,
           $12, 'driver', 0, 0, 0,
           '{"online": false, "last_active": null}'::jsonb, false, NOW(), NOW(), 'offline'
-        ) RETURNING id`,
+        ) RETURNING id, t2d_id`,
         [
           data.first_name,
           data.last_name,
@@ -800,12 +748,13 @@ ${DRIVER_STAGE_SUBQUERIES}
           data.gender,
           data.language || 'en',
           JSON.stringify(data.address),
-          vdriveId,
+          null, // t2d_id: set by trg_generate_t2d_id
           kycData,
         ]
       );
 
       const driverId = driverResult.rows[0].id;
+      const vdriveId = driverResult.rows[0].t2d_id as string;
 
       // 5. Insert documents (all set as verified since admin verified in person)
       if (data.documents && data.documents.length > 0) {
@@ -889,11 +838,7 @@ ${DRIVER_STAGE_SUBQUERIES}
         }
       }
 
-      // 3. Generate a unique t2driver
-      const vdriveIdResult = await client.query(
-        "SELECT 'VD-' || LPAD(CAST(COALESCE(MAX(CAST(SUBSTRING(t2d_id FROM 4) AS INTEGER)), 0) + 1 AS TEXT), 7, '0') as next_id FROM drivers WHERE t2d_id LIKE 'VD-%'"
-      );
-      const vdriveId = vdriveIdResult.rows[0]?.next_id || 'VD-0000001';
+      // 3. The T2Drive ID (T2D-0158, …) is assigned by the database trigger when t2d_id is NULL.
 
       // 4. Insert the driver with PENDING status
       const full_name = `${data.first_name} ${data.last_name}`.trim();
@@ -915,7 +860,7 @@ ${DRIVER_STAGE_SUBQUERIES}
           $11, 'pending_verification', 'DOCS_SUBMITTED', true,
           $12, 'driver', 0, 0, 0,
           '{"online": false, "last_active": null}'::jsonb, false, NOW(), NOW(), 'web'
-        ) RETURNING id`,
+        ) RETURNING id, t2d_id`,
         [
           data.first_name,
           data.last_name,
@@ -927,12 +872,13 @@ ${DRIVER_STAGE_SUBQUERIES}
           data.gender,
           data.language || 'en',
           JSON.stringify(data.address),
-          vdriveId,
+          null, // t2d_id: set by trg_generate_t2d_id
           kycData,
         ]
       );
 
       const driverId = driverResult.rows[0].id;
+      const vdriveId = driverResult.rows[0].t2d_id as string;
 
       // 5. Insert documents with 'pending' status
       if (data.documents && data.documents.length > 0) {

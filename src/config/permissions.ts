@@ -70,6 +70,16 @@ export const VDrivePermissions = {
   RECHARGE_DELETE: 'recharge.delete',
   RECHARGE_MANAGE: 'recharge.manage', // payment gateway settings, refund policies, wallets
 
+  // ─── Finance (cancellation penalties, refunds, cancellation policy) ──
+  FINANCE_READ: 'finance.read',
+  FINANCE_UPDATE: 'finance.update', // review queue: approve / reject penalties, reject refunds
+  FINANCE_MANAGE: 'finance.manage', // waive / reverse penalties, create / approve wallet refunds
+  FINANCE_CONFIGURE: 'finance.configure', // enforcement mode, driver minimum balance, cancellation policy
+
+  // ─── Revenue (money paid in: ride recharges + wallet top-ups) ──────
+  REVENUE_READ: 'revenue.read',
+  REVENUE_EXPORT: 'revenue.export', // Excel / statement downloads
+
   // ─── Taxes ────────────────────────────────────────────────────────
   TAX_CREATE: 'tax.create',
   TAX_READ: 'tax.read',
@@ -243,6 +253,21 @@ export const VDRIVE_MODULES = {
       VDrivePermissions.RECHARGE_DELETE,
       VDrivePermissions.RECHARGE_MANAGE,
     ],
+  },
+  finance: {
+    label: 'Finance',
+    icon: 'wallet',
+    permissions: [
+      VDrivePermissions.FINANCE_READ,
+      VDrivePermissions.FINANCE_UPDATE,
+      VDrivePermissions.FINANCE_MANAGE,
+      VDrivePermissions.FINANCE_CONFIGURE,
+    ],
+  },
+  revenue: {
+    label: 'Revenue',
+    icon: 'chart-bar',
+    permissions: [VDrivePermissions.REVENUE_READ, VDrivePermissions.REVENUE_EXPORT],
   },
   taxes: {
     label: 'Taxes',
@@ -443,6 +468,13 @@ export const VDRIVE_PERMISSIONS_BY_RESOURCE: Record<string, VDrivePermission[]> 
     VDrivePermissions.RECHARGE_DELETE,
     VDrivePermissions.RECHARGE_MANAGE,
   ],
+  finance: [
+    VDrivePermissions.FINANCE_READ,
+    VDrivePermissions.FINANCE_UPDATE,
+    VDrivePermissions.FINANCE_MANAGE,
+    VDrivePermissions.FINANCE_CONFIGURE,
+  ],
+  revenue: [VDrivePermissions.REVENUE_READ, VDrivePermissions.REVENUE_EXPORT],
   taxes: [
     VDrivePermissions.TAX_CREATE,
     VDrivePermissions.TAX_READ,
@@ -573,6 +605,15 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, VDrivePermission[]> = {
     VDrivePermissions.RECHARGE_UPDATE,
     VDrivePermissions.RECHARGE_DELETE,
     VDrivePermissions.RECHARGE_MANAGE,
+
+    // Finance (settings and policy stay with super admin)
+    VDrivePermissions.FINANCE_READ,
+    VDrivePermissions.FINANCE_UPDATE,
+    VDrivePermissions.FINANCE_MANAGE,
+
+    // Revenue
+    VDrivePermissions.REVENUE_READ,
+    VDrivePermissions.REVENUE_EXPORT,
 
     // Taxes
     VDrivePermissions.TAX_CREATE,

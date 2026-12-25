@@ -10,6 +10,25 @@ router.use(isAuthenticated);
 
 router.get('/', requirePermission('customers', 'read'), UserManagementController.getUsers);
 
+// Fixed paths first: anything after /:id would be read as an id.
+router.get('/riders', requirePermission('customers', 'read'), UserManagementController.getRiders);
+router.get('/riders/stats', requirePermission('customers', 'read'), UserManagementController.getRiderStats);
+router.get('/riders/export', requirePermission('customers', 'read'), UserManagementController.exportRiders);
+router.get('/riders/:id', requirePermission('customers', 'read'), UserManagementController.getRider);
+router.post('/riders/bulk/status', requirePermission('customers', 'update'), UserManagementController.bulkChangeRiderStatus);
+router.patch('/riders/:id/status', requirePermission('customers', 'update'), UserManagementController.changeRiderStatus);
+router.get('/riders/:id/overview', requirePermission('customers', 'read'), UserManagementController.getRiderOverview);
+router.get('/riders/:id/trips', requirePermission('customers', 'read'), UserManagementController.getRiderTrips);
+router.get('/riders/:id/wallet', requirePermission('customers', 'read'), UserManagementController.getRiderWallet);
+router.get('/riders/:id/coupons', requirePermission('customers', 'read'), UserManagementController.getRiderCoupons);
+router.get('/riders/:id/ratings', requirePermission('customers', 'read'), UserManagementController.getRiderRatings);
+router.get('/riders/:id/sos', requirePermission('customers', 'read'), UserManagementController.getRiderSos);
+router.get('/riders/:id/history', requirePermission('customers', 'read'), UserManagementController.getRiderHistory);
+router.get('/riders/:id/notes', requirePermission('customers', 'read'), UserManagementController.getRiderNotes);
+router.post('/riders/:id/notes', requirePermission('customers', 'update'), UserManagementController.addRiderNote);
+router.delete('/riders/:id/notes/:noteId', requirePermission('customers', 'update'), UserManagementController.deleteRiderNote);
+router.get('/search', requirePermission('customers', 'read'), UserManagementController.searchUsers);
+
 router.get('/:id', requirePermission('customers', 'read'), UserManagementController.getUserById);
 
 router.post('/', requirePermission('customers', 'create'), UserManagementController.createUser);
@@ -51,8 +70,6 @@ router.patch(
   requirePermission('customers', 'update'),
   UserManagementController.unsuspendUser
 );
-
-router.get('/search', requirePermission('customers', 'read'), UserManagementController.searchUsers);
 
 router.delete(
   '/:id',

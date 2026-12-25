@@ -41,6 +41,21 @@ interface Config {
     pass: string;
     from: string;
   };
+  /** Exotel telephony for the support call desk. Leave EXOTEL_SID empty to keep it off. */
+  exotel: {
+    sid: string;
+    apiKey: string;
+    apiToken: string;
+    /** api.exotel.com (Singapore) or api.in.exotel.com (Mumbai) — whichever your account uses. */
+    subdomain: string;
+    /** The ExoPhone customers see. */
+    callerId: string;
+    /** Secret added to webhook URLs so only Exotel can post call events. */
+    webhookToken: string;
+    /** Public https base of this API, used to build the status callback URL. */
+    publicBaseUrl: string;
+    record: boolean;
+  };
 }
 
 const config: Config = {
@@ -79,6 +94,16 @@ const config: Config = {
     user: process.env.EMAIL_USER || '',
     pass: process.env.EMAIL_PASS || '',
     from: process.env.SMTP_USER || '',
+  },
+  exotel: {
+    sid: process.env.EXOTEL_SID || '',
+    apiKey: process.env.EXOTEL_API_KEY || '',
+    apiToken: process.env.EXOTEL_API_TOKEN || '',
+    subdomain: process.env.EXOTEL_SUBDOMAIN || 'api.exotel.com',
+    callerId: process.env.EXOTEL_CALLER_ID || '',
+    webhookToken: process.env.EXOTEL_WEBHOOK_TOKEN || '',
+    publicBaseUrl: process.env.EXOTEL_PUBLIC_BASE_URL || process.env.PROD_URL || '',
+    record: process.env.EXOTEL_RECORD_CALLS !== 'false',
   },
 };
 

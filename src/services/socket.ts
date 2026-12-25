@@ -138,8 +138,10 @@ export const initSocket = (httpServer: HttpServer): Server => {
 
     socket.on(
       'sendSupportMessage',
-      async (data: { ticketId: string; senderId: string; senderType: string; message: string }) => {
-        console.log('Received support message via socket:', data);
+      async (
+        data: { ticketId: string; senderId: string; senderType: string; message: string },
+        ack?: (res: { ok: boolean }) => void
+      ) => {
         const { ticketId, senderId, senderType, message } = data;
         const room = `support_ticket_${ticketId}`;
 
@@ -155,8 +157,11 @@ export const initSocket = (httpServer: HttpServer): Server => {
           notifyUserBackend('SUPPORT_MESSAGE_FROM_ADMIN', data);
 
           logger.info(`📬 Forwarded support message for ticket ${ticketId} to User Backend`);
+          // Lets the admin page show the reply as sent (older pages simply don't pass a callback).
+          if (typeof ack === 'function') ack({ ok: true });
         } catch (err) {
           logger.error(`Failed to handle sendSupportMessage: ${err}`);
+          if (typeof ack === 'function') ack({ ok: false });
         }
       }
     );

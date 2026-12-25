@@ -7,10 +7,12 @@ import { sendMail } from '../../shared/sendEmail';
 import { AdminUser } from '../admin-users/adminUser.model';
 import { transformPermissions, NestedPermissions } from '../../utilities/permission.helper';
 import { logger } from '../../shared/logger';
+import crypto from 'crypto';
+import { ResetGuard, MAX_FAILS } from './resetGuard';
 
 export const AuthService = {
   generateResetToken(): string {
-    return Math.floor(100000 + Math.random() * 900000).toString();
+    return crypto.randomInt(100000, 1000000).toString();
   },
   hashPassword(password: string): Promise<string> {
     return bcrypt.hash(password, 10);
@@ -112,6 +114,8 @@ export const AuthService = {
       email: userProfile.email,
       contact: userProfile.contact,
       role: userProfile.role,
+      role_name: (userProfile as AdminUser & { role_name?: string | null }).role_name ?? null,
+      created_at: userProfile.created_at,
       permissions,
     };
   },
@@ -125,7 +129,10 @@ export const AuthService = {
 
     const isPasswordValid = await AuthService.validatePassword(oldPassword, user.password);
     if (!isPasswordValid) {
-      throw { statusCode: 400, message: 'Incorrect old password' };
+      throw { statusCode: 400, message: 'Your current password is not right' };
+    }
+    if (oldPassword === newPassword) {
+      throw { statusCode: 400, message: 'The new password must be different from the current one' };
     }
 
     const hashedNewPassword = await AuthService.hashPassword(newPassword);
@@ -153,7 +160,7 @@ export const AuthService = {
       throw { statusCode: 400, message: 'Email is already verified' };
     }
 
-    const verification_token = require('crypto').randomBytes(32).toString('hex');
+    const verification_token = crypto.randomBytes(32).toString('hex');
     await AdminUserRepository.updateVerificationToken(user.id, verification_token);
 
     const frontendUrl = process.env.NODE_ENV === 'production' ? config.prodURL : 'http://localhost:5174';
@@ -173,54 +180,81 @@ export const AuthService = {
     return true;
   },
 
+  /**
+   * Emails a 6-digit reset code (valid 15 minutes). Always succeeds so the response
+   * never reveals whether an email is registered. At most one email a minute per account.
+   */
   async forgotPassword(email: string): Promise<boolean> {
     const user = await AdminUserRepository.findWithTokensByEmail(email);
-    if (!user) {
-      // Don't throw an error to prevent email enumeration, just return true
-      return true;
-    }
+    if (!user) return true;
+    if (await ResetGuard.recentlySent(user.email)) return true;
 
-    const otp = Math.floor(100000 + Math.random() * 900000).toString(); // 6 digit OTP
-    const expiry = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes from now
-
+    const otp = AuthService.generateResetToken();
+    const expiry = new Date(Date.now() + 15 * 60 * 1000);
     await AdminUserRepository.updateResetToken(user.id, otp, expiry);
+    await ResetGuard.reset(user.email);
 
     sendMail({
       to: [user.email],
-      subject: 'Reset your Admin Password',
+      subject: `${otp} is your T2Drive admin reset code`,
       body: `
-        <h2>vDrive Admin Password Reset</h2>
-        <p>You requested a password reset. Please use the following 6-digit OTP to reset your password:</p>
-        <h3 style="letter-spacing: 5px;">${otp}</h3>
-        <p>This code will expire in 15 minutes.</p>
-        <p>If you did not request this, please ignore this email.</p>
+        <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;color:#111827">
+          <h2 style="margin:0 0 12px">Reset your T2Drive admin password</h2>
+          <p style="margin:0 0 16px">Hi ${user.name || 'there'}, use this code to set a new password:</p>
+          <p style="font-size:28px;font-weight:700;letter-spacing:8px;margin:0 0 16px">${otp}</p>
+          <p style="margin:0 0 8px;color:#4b5563">It expires in 15 minutes and works once.</p>
+          <p style="margin:0;color:#6b7280;font-size:13px">Didn't ask for this? Ignore this email — your password stays the same.</p>
+        </div>
       `,
     });
 
     return true;
   },
 
-  async resetPassword(email: string, otp: string, newPassword: string): Promise<boolean> {
+  /** Checks a reset code without using it up, counting wrong guesses. */
+  async checkResetCode(email: string, otp: string): Promise<AdminUser> {
+    const invalid = { statusCode: 400, message: 'That code is not right. Check the latest email and try again.' };
     const user = await AdminUserRepository.findWithTokensByEmail(email);
-    if (!user) {
-      throw { statusCode: 400, message: 'Invalid request' };
+    if (!user || !user.reset_token) throw invalid;
+
+    if (await ResetGuard.locked(user.email)) {
+      throw { statusCode: 429, message: `Too many wrong codes. Request a new code.`, code: 'RESET_LOCKED' };
+    }
+    if (!user.reset_token_expiry || new Date() > new Date(user.reset_token_expiry)) {
+      throw { statusCode: 400, message: 'This code has expired. Request a new one.', code: 'RESET_EXPIRED' };
     }
 
-    if (user.reset_token !== otp) {
-      throw { statusCode: 400, message: 'Invalid OTP' };
+    const a = Buffer.from(String(user.reset_token));
+    const b = Buffer.from(otp.trim());
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      const left = await ResetGuard.fail(user.email);
+      if (left === 0) {
+        // Void the code so it can't be guessed further.
+        await AdminUserRepository.updateResetToken(user.id, crypto.randomBytes(16).toString('hex'), new Date(0));
+        throw { statusCode: 429, message: `Too many wrong codes (${MAX_FAILS}). Request a new code.`, code: 'RESET_LOCKED' };
+      }
+      throw { ...invalid, message: `That code is not right. ${left} ${left === 1 ? 'try' : 'tries'} left.` };
     }
+    return user;
+  },
 
-    if (!user.reset_token_expiry || new Date() > user.reset_token_expiry) {
-      throw { statusCode: 400, message: 'OTP has expired. Please request a new one.' };
-    }
-
-    const hashedNewPassword = await AuthService.hashPassword(newPassword);
-    await AdminUserRepository.updatePassword(user.id, hashedNewPassword);
-
+  async verifyResetCode(email: string, otp: string): Promise<boolean> {
+    await AuthService.checkResetCode(email, otp);
     return true;
   },
 
-  async updateProfile(userId: string, data: { contact?: string }): Promise<boolean> {
+  async resetPassword(email: string, otp: string, newPassword: string): Promise<boolean> {
+    const user = await AuthService.checkResetCode(email, otp);
+    if (user.password && (await AuthService.validatePassword(newPassword, user.password))) {
+      throw { statusCode: 400, message: 'Choose a password you have not used for this account.' };
+    }
+    const hashedNewPassword = await AuthService.hashPassword(newPassword);
+    await AdminUserRepository.updatePassword(user.id, hashedNewPassword); // also clears the code
+    await ResetGuard.reset(user.email);
+    return true;
+  },
+
+  async updateProfile(userId: string, data: { name?: string; contact?: string | null }): Promise<boolean> {
     const user = await AuthRepository.getUserDataById(userId);
     
     if (!user) {

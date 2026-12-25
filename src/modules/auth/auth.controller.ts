@@ -168,7 +168,7 @@ export const AuthController = {
 
   async updateProfile(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
     const userId = req.user?.id;
-    const { contact } = req.body;
+    const { name, contact } = req.body;
 
     try {
       if (!userId) {
@@ -177,7 +177,7 @@ export const AuthController = {
 
       logger.info(`Profile update attempt for user ID: ${userId}`);
 
-      await AuthService.updateProfile(userId, { contact });
+      await AuthService.updateProfile(userId, { name, contact: contact === '' ? null : contact });
 
       logger.info(`Profile updated successfully for user ID: ${userId}`);
       successResponse(res, 200, 'Profile updated successfully');
@@ -234,6 +234,17 @@ export const AuthController = {
       successResponse(res, 200, 'If this email is registered, an OTP has been sent.');
     } catch (error: any) {
       logger.warn(`Forgot password failed for ${email}: ${error.message}`);
+      next(error);
+    }
+  },
+
+  async verifyResetCode(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { email, otp } = req.body;
+    try {
+      await AuthService.verifyResetCode(email, otp);
+      successResponse(res, 200, 'Code verified');
+    } catch (error: any) {
+      logger.warn(`Reset code check failed for ${email}: ${error.message}`);
       next(error);
     }
   },
