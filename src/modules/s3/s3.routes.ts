@@ -39,4 +39,8 @@ s3PublicRoutes.post(
   S3Controller.generateUploadUrl
 );
 
+// Public: <img> tags cannot send the admin bearer token.
+export const mediaPublicRoutes = Router();
+mediaPublicRoutes.get('/proxy', S3Controller.proxyMedia);
+
 export default router;

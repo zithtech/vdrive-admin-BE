@@ -1,12 +1,14 @@
 // src/server.ts
 import app from './app';
 import { logger } from './shared/logger';
-import { connectDatabase, query } from './shared/database';
+import { connectDatabase } from './shared/database';
 import { connectRedis, disconnectRedis } from './shared/redis';
 import config from './config';
+import { flushMonitoring, initMonitoring, reportError } from './shared/monitoring';
+
+initMonitoring('vdrive-admin-be');
 
 const PORT = config.port || 3000;
-const dbUser = config.db.user;
 
 import { initSocket } from './services/socket';
 import { initSubscriptionScheduler } from './services/subscriptionScheduler';
@@ -55,13 +57,17 @@ async function startServer() {
 
     process.on('unhandledRejection', (reason) => {
       logger.warn('⚠️ [Process] Unhandled Rejection (prevented crash):', reason);
+      reportError(reason, { kind: 'unhandledRejection' });
     });
 
     process.on('uncaughtException', (err) => {
       logger.error('⚠️ [Process] Uncaught Exception (prevented crash):', err);
+      reportError(err, { kind: 'uncaughtException' });
     });
   } catch (error) {
     logger.error('❌ Failed to start server:', error);
+    reportError(error, { kind: 'startup' });
+    await flushMonitoring();
     process.exit(1);
   }
 }

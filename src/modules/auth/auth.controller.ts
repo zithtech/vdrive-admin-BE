@@ -6,6 +6,7 @@ import { logger } from '../../shared/logger';
 import ms from 'ms';
 import config from '../../config';
 import jwt from 'jsonwebtoken';
+import { recordFromRequest } from '../activity-log/activity.recorder';
 
 interface AuthRequest extends Request {
   user?: { id: string };
@@ -48,6 +49,10 @@ export const AuthController = {
       });
 
       logger.info(`User signed in successfully: ${user_name}`);
+      const signedIn = jwt.decode(tokens.accessToken) as { id?: string } | null;
+      if (signedIn?.id) {
+        void recordFromRequest(req, { adminId: signedIn.id, action: 'ADMIN_SIGNED_IN', module: 'account', entityType: 'admin', entityId: signedIn.id });
+      }
       successResponse(res, 200, 'User signed in successfully', {
         accessToken: tokens.accessToken,
       });
@@ -127,7 +132,7 @@ export const AuthController = {
           if (decoded?.id) {
             logger.info(`User signed out: User ID ${decoded.id}`);
           }
-        } catch (error) {
+        } catch {
           logger.info('Sign out completed (token expired/malformed)');
         }
       } else {
@@ -157,6 +162,7 @@ export const AuthController = {
       }
 
       await AuthService.changePassword(userId, oldPassword, newPassword);
+      void recordFromRequest(req, { adminId: userId, action: 'ADMIN_PASSWORD_CHANGED', module: 'account', entityType: 'admin', entityId: userId });
 
       logger.info(`Password changed successfully for user ID: ${userId}`);
       successResponse(res, 200, 'Password updated successfully');
@@ -178,6 +184,14 @@ export const AuthController = {
       logger.info(`Profile update attempt for user ID: ${userId}`);
 
       await AuthService.updateProfile(userId, { name, contact: contact === '' ? null : contact });
+      void recordFromRequest(req, {
+        adminId: userId,
+        action: 'ADMIN_PROFILE_UPDATED',
+        module: 'account',
+        entityType: 'admin',
+        entityId: userId,
+        after: { name, contact: contact === '' ? null : contact },
+      });
 
       logger.info(`Profile updated successfully for user ID: ${userId}`);
       successResponse(res, 200, 'Profile updated successfully');
@@ -256,7 +270,8 @@ export const AuthController = {
         throw { statusCode: 400, message: 'Email, OTP, and new password are required' };
       }
 
-      await AuthService.resetPassword(email, otp, newPassword);
+      const resetFor = await AuthService.resetPassword(email, otp, newPassword);
+      void recordFromRequest(req, { adminId: resetFor, action: 'ADMIN_PASSWORD_RESET', module: 'account', entityType: 'admin', entityId: resetFor });
       
       logger.info(`Password successfully reset for ${email}`);
       successResponse(res, 200, 'Password has been reset successfully');

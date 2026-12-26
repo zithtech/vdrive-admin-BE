@@ -3,6 +3,7 @@ import { Request, Response, NextFunction } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { logger } from './logger';
 import { isCelebrateError } from 'celebrate';
+import { reportError, stripQuery } from './monitoring';
 
 const SERVICE_NAME = process.env.SERVICE_NAME || 'driver-booking-service';
 const VERSION = process.env.API_VERSION || 'v1';
@@ -42,6 +43,8 @@ export const successResponse = (
     .json(buildResponse(statusCode, true, message, data, null, requestId));
 };
 
+// Express recognises error middleware by its four parameters, so _next must stay.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export const errorHandler = (err: any, req: Request, res: Response, _next: NextFunction) => {
   const requestId = (req as any).requestId || uuidv4();
   let statusCode = err.statusCode || 500;
@@ -68,6 +71,16 @@ export const errorHandler = (err: any, req: Request, res: Response, _next: NextF
   };
 
   logger.error(`[${requestId}] ${err.stack || err.message}`);
+
+  // Server faults go to error tracking (no-op without SENTRY_DSN). Tags carry no personal data.
+  if (statusCode >= 500) {
+    reportError(err, {
+      method: req.method,
+      route: stripQuery(req.baseUrl + (req.route?.path ?? req.path)),
+      status: statusCode,
+      requestId,
+    });
+  }
 
   return res
     .status(statusCode)

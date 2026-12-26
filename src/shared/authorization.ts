@@ -8,6 +8,8 @@ export interface AuthenticatedRequest extends Request {
     role: string;
     permissions?: NestedPermissions;
   };
+  /** The permission module of the route, for the activity log (first check wins). */
+  activityModule?: string;
 }
 
 /**
@@ -17,6 +19,7 @@ export interface AuthenticatedRequest extends Request {
 export function requirePermission(module: string, action: string) {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
     try {
+      req.activityModule ??= module;
       const user = req.user;
 
       if (!user || !user.id || !user.role) {

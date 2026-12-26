@@ -17,4 +17,31 @@ export const S3Controller = {
       next(error);
     }
   },
+
+  /**
+   * GET /api/media/proxy?url=<s3 url>
+   * Redirects to a signed read URL so <img> tags can show private bucket objects.
+   * Only objects in our own bucket are signed.
+   */
+  async proxyMedia(req: Request, res: Response): Promise<void> {
+    const url = req.query.url;
+    if (!url || typeof url !== 'string') {
+      res.status(400).send('url is required');
+      return;
+    }
+    const key = s3Service.keyFromUrl(url);
+    if (!key) {
+      res.status(400).send('Only URLs in the app bucket can be proxied');
+      return;
+    }
+    try {
+      const signedUrl = await s3Service.getReadUrl(key);
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.redirect(302, signedUrl);
+    } catch (error) {
+      logger.error('Media proxy error:', error);
+      res.status(500).send('Error proxying media');
+    }
+  },
 };

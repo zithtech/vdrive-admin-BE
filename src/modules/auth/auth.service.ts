@@ -62,7 +62,7 @@ export const AuthService = {
       const newAccessToken = jwt.sign(payload, config.jwt.secret, accessTokenOptions);
 
       return newAccessToken;
-    } catch (error) {
+    } catch {
       throw { statusCode: 401, message: 'Invalid or expired refresh token' };
     }
   },
@@ -243,7 +243,8 @@ export const AuthService = {
     return true;
   },
 
-  async resetPassword(email: string, otp: string, newPassword: string): Promise<boolean> {
+  /** Resets the password with an emailed code; returns the admin's id (for the activity log). */
+  async resetPassword(email: string, otp: string, newPassword: string): Promise<string> {
     const user = await AuthService.checkResetCode(email, otp);
     if (user.password && (await AuthService.validatePassword(newPassword, user.password))) {
       throw { statusCode: 400, message: 'Choose a password you have not used for this account.' };
@@ -251,7 +252,7 @@ export const AuthService = {
     const hashedNewPassword = await AuthService.hashPassword(newPassword);
     await AdminUserRepository.updatePassword(user.id, hashedNewPassword); // also clears the code
     await ResetGuard.reset(user.email);
-    return true;
+    return String(user.id);
   },
 
   async updateProfile(userId: string, data: { name?: string; contact?: string | null }): Promise<boolean> {

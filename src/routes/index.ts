@@ -9,7 +9,7 @@ import locationRoutes from '../modules/locations/location.routes';
 import hotspotRoutes from '../modules/hotspots/hotspot.routes';
 import priceSettingsRoutes from '../modules/price-settings/price.routes';
 import packageRoutes from '../modules/packages/package.routes';
-import s3Routes, { s3PublicRoutes } from '../modules/s3/s3.routes';
+import s3Routes, { s3PublicRoutes, mediaPublicRoutes } from '../modules/s3/s3.routes';
 import driverReconciliationRoutes from '../modules/driver-reconciliation/driverReconciliation.routes';
 import rechargePlanRoutes from '../modules/rechargePlan/rechargePlan.routes';
 import pricingFareRulesRoutes from '../modules/pricing-fare-rules/pricingFareRules.routes';
@@ -38,6 +38,8 @@ import mainWalletRoutes from '../modules/main-wallet/mainWallet.routes';
 import financeRoutes from '../modules/finance/finance.routes';
 import revenueRoutes from '../modules/revenue/revenue.routes';
 import ridePricingRoutes from '../modules/ride-pricing/ridePricing.routes';
+import activityLogRoutes from '../modules/activity-log/activity.routes';
+import { activityRecorder } from '../modules/activity-log/activity.recorder';
 
 const router = Router();
 
@@ -56,9 +58,13 @@ router.use('/enquiries', enquiryPublicRoutes);
 
 router.use('/public/drivers', driverPublicRoutes);
 router.use('/public/s3', s3PublicRoutes);
+router.use('/media', mediaPublicRoutes);
 router.use('/telephony', telephonyPublicRoutes);
 
 router.use(isAuthenticated);
+// Every successful admin change below this line is written to the activity log.
+router.use(activityRecorder);
+router.use('/activity-log', activityLogRoutes);
 
 router.use('/locations', locationRoutes);
 router.use('/hotspots', hotspotRoutes);

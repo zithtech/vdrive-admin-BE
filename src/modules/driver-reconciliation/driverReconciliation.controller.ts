@@ -1,5 +1,5 @@
 // src/modules/driver-reconciliation/driverReconciliation.controller.ts
-import { Request, Response, NextFunction } from 'express';
+import { Request, Response } from 'express';
 import { DriverReconciliationService } from './driverReconciliation.service';
 import { DriverReconciliationPayload } from './driverReconciliation.model';
 import { logger } from '../../shared/logger';
@@ -10,9 +10,9 @@ interface AuthRequest extends Request {
 
 export class DriverReconciliationController {
   // Sync all reconciliation data with live database
-  static async syncReconciliationData(req: Request, res: Response, next: NextFunction) {
+  static async syncReconciliationData(req: AuthRequest, res: Response) {
     try {
-      const result = await DriverReconciliationService.syncReconciliationData();
+      const result = await DriverReconciliationService.syncReconciliationData(req.user?.id);
       return res.status(200).json(result);
     } catch (error: any) {
       logger.error('Error in syncReconciliationData:', error);
@@ -24,7 +24,7 @@ export class DriverReconciliationController {
   }
 
   // Process reconciliation data payload
-  static async processReconciliationData(req: AuthRequest, res: Response, next: NextFunction) {
+  static async processReconciliationData(req: AuthRequest, res: Response) {
     try {
       const adminId = req.user?.id; // From authentication middleware
       const payload: DriverReconciliationPayload = req.body;
@@ -70,7 +70,7 @@ export class DriverReconciliationController {
   }
 
   // Get upload details
-  static async getUploadDetails(req: Request, res: Response, next: NextFunction) {
+  static async getUploadDetails(req: Request, res: Response) {
     try {
       const uploadId = parseInt(req.params.uploadId);
 
@@ -97,7 +97,7 @@ export class DriverReconciliationController {
   }
 
   // Get reconciliation rows for an upload
-  static async getReconciliationRows(req: Request, res: Response, next: NextFunction) {
+  static async getReconciliationRows(req: Request, res: Response) {
     try {
       const uploadId = parseInt(req.params.uploadId);
       const page = parseInt(req.query.page as string) || 1;
@@ -133,7 +133,7 @@ export class DriverReconciliationController {
   }
 
   // Get all reconciliation rows without upload ID filter
-  static async getAllReconciliationRows(req: Request, res: Response, next: NextFunction) {
+  static async getAllReconciliationRows(req: Request, res: Response) {
     try {
       const page = parseInt(req.query.page as string) || 1;
       const limit = parseInt(req.query.limit as string) || 50;
@@ -161,7 +161,7 @@ export class DriverReconciliationController {
   }
 
   // Get all uploads
-  static async getUploads(req: Request, res: Response, next: NextFunction) {
+  static async getUploads(req: Request, res: Response) {
     try {
       const page = parseInt(req.query.page as string) || 1;
       const limit = parseInt(req.query.limit as string) || 50;
@@ -189,7 +189,7 @@ export class DriverReconciliationController {
   }
 
   // Update WhatsApp campaign status
-  static async updateWhatsAppCampaign(req: Request, res: Response, next: NextFunction) {
+  static async updateWhatsAppCampaign(req: Request, res: Response) {
     try {
       const { rowIds } = req.body;
 
@@ -228,7 +228,7 @@ export class DriverReconciliationController {
   }
 
   // Get reconciliation summary statistics
-  static async getReconciliationSummary(req: Request, res: Response, next: NextFunction) {
+  static async getReconciliationSummary(req: Request, res: Response) {
     try {
       const summary = await DriverReconciliationService.getReconciliationSummary();
 
