@@ -35,6 +35,7 @@ export interface DriverReconciliationRow {
   created_at: Date;
   updated_at: Date;
   joined_date?: Date;
+  driver_id?: string | null;
 }
 
 export interface DriverReconciliationPayload {

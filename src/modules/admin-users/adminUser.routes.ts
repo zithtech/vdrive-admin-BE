@@ -30,6 +30,14 @@ router.put(
   AdminUserController.updateAdminUser
 );
 
+router.put(
+  '/:id/password',
+  requirePermission('admins', 'update'),
+  validateParams(AdminUserValidation.idValidation),
+  validateBody(AdminUserValidation.setPasswordValidation),
+  AdminUserController.setAdminPassword
+);
+
 router.delete(
   '/:id',
   requirePermission('admins', 'delete'),

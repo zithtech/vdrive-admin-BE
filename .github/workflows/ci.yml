@@ -1,0 +1,95 @@
+# Checks every pull request and every push to main.
+# Type check, tests and build must pass. Lint blocks only on files the change touches,
+# so the existing lint debt doesn't keep every build red (fix it in batches, then lint all).
+#
+# Tests never touch a real database: DB_* below point at nothing, and the Postgres
+# integration tests run against a throwaway container in the `db-tests` job.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DB_HOST: 127.0.0.1
+  DB_PORT: '1'
+  DB_USER: ci
+  DB_PASSWORD: ci
+  DB_NAME: ci_blocked_test
+  REDIS_URL: redis://127.0.0.1:1
+  JWT_SECRET: ci-jwt-secret
+  JWT_REFRESH_SECRET: ci-refresh-secret
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+
+      - name: Type check
+        run: npx tsc --noEmit -p .
+
+      - name: Lint changed files
+        if: github.event_name == 'pull_request'
+        run: |
+          git diff --name-only --diff-filter=ACMR "origin/${{ github.base_ref }}...HEAD" -- '*.ts' \
+            | xargs -r -d '\n' npx eslint --no-warn-ignored
+
+      - name: Lint everything (report only)
+        run: npx eslint . || echo "::warning::Existing lint errors remain — see the log above"
+
+      - name: Unit tests
+        run: npx jest --testPathIgnorePatterns=__tests__/integration
+
+      - name: Build
+        run: npm run build
+
+  db-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: it
+          POSTGRES_DB: vd_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DRIVER_PG_IT: '1'
+      RIDER_PG_IT: '1'
+      ACTIVITY_PG_IT: '1'
+      OUTREACH_PG_IT: '1'
+      TRIPS_PG_IT: '1'
+      DB_HOST: 127.0.0.1
+      DB_PORT: '5432'
+      DB_USER: postgres
+      DB_PASSWORD: it
+      DB_NAME: vd_test
+      DB_NAME_TEST: vd_test
+      PGSSLMODE: disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Postgres integration tests (throwaway database)
+        # One at a time: the suites share tables, and parallel CREATE TABLE IF NOT EXISTS on a fresh
+        # database fails with "duplicate key ... pg_type_typname_nsp_index".
+        run: npx jest src/__tests__/integration --runInBand

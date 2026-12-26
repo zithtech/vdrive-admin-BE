@@ -46,9 +46,22 @@ export const AuthValidation = {
     }),
   }),
 
-  updateProfileValidation: Joi.object().keys({
-    contact: Joi.string().allow('', null).optional().messages({
-      'string.base': 'Contact must be a string.',
+  verifyResetCodeValidation: Joi.object().keys({
+    email: Joi.string().email().required(),
+    otp: Joi.string().pattern(/^\d{6}$/).required().messages({
+      'string.pattern.base': 'The code is 6 digits',
     }),
   }),
+
+  updateProfileValidation: Joi.object()
+    .keys({
+      name: Joi.string().trim().min(2).max(100).optional().messages({
+        'string.min': 'Name must be at least 2 characters.',
+      }),
+      contact: Joi.string().trim().pattern(/^\+?[\d\s-]{10,16}$/).allow('', null).optional().messages({
+        'string.base': 'Contact must be a string.',
+        'string.pattern.base': 'Enter a valid phone number (10 digits, optionally with +91).',
+      }),
+    })
+    .min(1),
 };

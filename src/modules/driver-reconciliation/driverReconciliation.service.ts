@@ -4,23 +4,27 @@ import {
   DriverReconciliationPayload,
   ProcessingResult,
   DriverReconciliationRow,
-  MatchResult,
 } from './driverReconciliation.model';
 import { logger } from '../../shared/logger';
+import { OutreachRepository } from './outreach.repository';
+import { EMAIL_RE, normalizePhone } from './outreach.rules';
 
 export class DriverReconciliationService {
   // Sync all reconciliation records
-  static async syncReconciliationData(): Promise<{
+  static async syncReconciliationData(adminId?: string): Promise<{
     success: boolean;
     message: string;
     rows_synced: number;
+    converted: number;
   }> {
     try {
       const rowsSynced = await DriverReconciliationRepository.syncAllRows();
+      const converted = await OutreachRepository.markConverted(adminId ?? null);
       return {
         success: true,
-        message: `Successfully synced ${rowsSynced} driver records`,
+        message: `Synced ${rowsSynced} driver records${converted ? ` · ${converted} finished signup` : ''}`,
         rows_synced: rowsSynced,
+        converted,
       };
     } catch (error: any) {
       logger.error('❌ Error syncing reconciliation data:', error);
@@ -117,6 +121,7 @@ export class DriverReconciliationService {
             error_message: undefined,
             whatsapp_sent: false,
             joined_date: joinedDate,
+            driver_id: matchResult.existing_driver_id ?? null,
           };
 
           rowsToInsert.push(reconciliationRow);
@@ -139,9 +144,24 @@ export class DriverReconciliationService {
       });
       const uniqueRowsToInsert = Array.from(uniqueRowsMap.values());
 
+      // The e-mail column is unique: keep a row whose e-mail belongs to another lead, without the e-mail.
+      const seenMail = new Map<string, string>();
+      const taken = await DriverReconciliationRepository.mailsTakenByOthers(
+        uniqueRowsToInsert.filter((r) => r.mail).map((r) => ({ phone: r.phone as string, mail: r.mail as string }))
+      );
+      uniqueRowsToInsert.forEach((row) => {
+        if (!row.mail) return;
+        const owner = seenMail.get(row.mail);
+        if (taken.has(row.mail) || (owner && owner !== row.phone)) {
+          row.error_message = `E-mail ${row.mail} is already used by another lead, so it was not saved`;
+          row.mail = undefined;
+        } else seenMail.set(row.mail, row.phone as string);
+      });
+
       // Insert all valid rows in batch
       if (uniqueRowsToInsert.length > 0) {
         await DriverReconciliationRepository.insertReconciliationRows(uniqueRowsToInsert);
+        await OutreachRepository.markConverted(adminId ?? null);
       }
 
       // Update upload status
@@ -187,7 +207,7 @@ export class DriverReconciliationService {
     }
 
     // Validate email format (basic check)
-    if (row.mail && !this.isValidEmail(row.mail)) {
+    if (row.mail && !EMAIL_RE.test(row.mail)) {
       return 'Invalid email format';
     }
 
@@ -206,12 +226,6 @@ export class DriverReconciliationService {
     const cleanPhone = String(phone).replace(/\D/g, '');
     // Check if it's between 10-15 digits
     return cleanPhone.length >= 10 && cleanPhone.length <= 15;
-  }
-
-  // Basic email validation
-  private static isValidEmail(email: string): boolean {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    return emailRegex.test(email);
   }
 
   // Basic pincode validation
@@ -286,6 +300,14 @@ export class DriverReconciliationService {
         }
       }
     });
+
+    // "+91 98765 43210" and 9876543210 (a number cell) are the same phone; the column holds digits only.
+    if (normalized.phone !== undefined) normalized.phone = normalizePhone(normalized.phone);
+    if (typeof normalized.mail === 'string') normalized.mail = normalized.mail.trim().toLowerCase() || undefined;
+    for (const k of ['pincode', 'driver_name', 'area', 'street', 'address', 'district', 'state', 'country', 'status']) {
+      if (normalized[k] !== undefined && normalized[k] !== null) normalized[k] = String(normalized[k]).trim() || undefined;
+    }
+    if (typeof normalized.status === 'string') normalized.status = normalized.status.toLowerCase();
 
     return normalized;
   }

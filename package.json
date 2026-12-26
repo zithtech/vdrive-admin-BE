@@ -7,6 +7,7 @@
     "@aws-sdk/client-s3": "^3.1109.0",
     "@aws-sdk/s3-request-presigner": "^3.1109.0",
     "@google-cloud/vision": "^5.3.6",
+    "@sentry/node": "^11.29.0",
     "@socket.io/redis-adapter": "^8.3.0",
     "axios": "^1.13.2",
     "bcrypt": "^6.0.0",

@@ -4,9 +4,10 @@ import jwt from 'jsonwebtoken';
 import config from '../config';
 import { logger } from '../shared/logger';
 import { AuthRepository } from '../modules/auth/auth.repository';
-import { notifyUserBackend } from '../shared/eventBus';
+import { notifyUserBackend, LIVE_MAP_ROOM } from '../shared/eventBus';
 import { createAdapter } from '@socket.io/redis-adapter';
 import { getRedisClient } from '../shared/redis';
+import { transformPermissions } from '../utilities/permission.helper';
 
 interface AuthToken {
   id: string;
@@ -84,6 +85,34 @@ export const initSocket = (httpServer: HttpServer): Server => {
       logger.info(`🔐 Admin socket ${socket.id} joined admin room`);
     });
 
+    // Live driver map: high-frequency GPS + driver status events. Only sockets with
+    // drivers.read join, and only while a map is open (keeps GPS traffic off other tabs).
+    socket.on('JOIN_LIVE_MAP', async (_data: unknown, ack?: (res: { ok: boolean; reason?: string }) => void) => {
+      const reply = typeof _data === 'function' ? (_data as typeof ack) : ack;
+      try {
+        const user = socket.data.user;
+        let allowed = user?.role === 'super_admin';
+        if (!allowed && user?.id) {
+          const perms = transformPermissions(await AuthRepository.getUserPermissions(user.id));
+          allowed = perms.drivers?.read === true;
+        }
+        if (!allowed) {
+          logger.warn(`🚫 Socket ${socket.id} (${userName}) denied live map: missing drivers.read`);
+          reply?.({ ok: false, reason: 'FORBIDDEN' });
+          return;
+        }
+        socket.join(LIVE_MAP_ROOM);
+        reply?.({ ok: true });
+      } catch (err) {
+        logger.error(`Live map join failed for socket ${socket.id}:`, err);
+        reply?.({ ok: false, reason: 'SERVER_ERROR' });
+      }
+    });
+
+    socket.on('LEAVE_LIVE_MAP', () => {
+      socket.leave(LIVE_MAP_ROOM);
+    });
+
     logger.info(`🔌 Socket connected: ${socket.id} (User: ${userName} | ID: ${userId})`);
 
     socket.on('disconnect', (reason) => {
@@ -109,8 +138,10 @@ export const initSocket = (httpServer: HttpServer): Server => {
 
     socket.on(
       'sendSupportMessage',
-      async (data: { ticketId: string; senderId: string; senderType: string; message: string }) => {
-        console.log('Received support message via socket:', data);
+      async (
+        data: { ticketId: string; senderId: string; senderType: string; message: string },
+        ack?: (res: { ok: boolean }) => void
+      ) => {
         const { ticketId, senderId, senderType, message } = data;
         const room = `support_ticket_${ticketId}`;
 
@@ -126,8 +157,11 @@ export const initSocket = (httpServer: HttpServer): Server => {
           notifyUserBackend('SUPPORT_MESSAGE_FROM_ADMIN', data);
 
           logger.info(`📬 Forwarded support message for ticket ${ticketId} to User Backend`);
+          // Lets the admin page show the reply as sent (older pages simply don't pass a callback).
+          if (typeof ack === 'function') ack({ ok: true });
         } catch (err) {
           logger.error(`Failed to handle sendSupportMessage: ${err}`);
+          if (typeof ack === 'function') ack({ ok: false });
         }
       }
     );

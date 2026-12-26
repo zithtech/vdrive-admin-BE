@@ -3,7 +3,6 @@ import { query } from '../../shared/database';
 import {
   DriverReconciliationUpload,
   DriverReconciliationRow,
-  DriverReconciliationPayload,
   MatchResult,
 } from './driverReconciliation.model';
 
@@ -40,65 +39,92 @@ export class DriverReconciliationRepository {
     await query(queryText, params);
   }
 
-  // Insert multiple reconciliation rows
+  // Insert multiple reconciliation rows (re-importing a phone updates that lead; its outreach work is kept)
   static async insertReconciliationRows(rows: Partial<DriverReconciliationRow>[]): Promise<void> {
     if (rows.length === 0) return;
 
-    const values = rows
-      .map(
-        (row) => `(
-      ${row.upload_id},
-      ${row.driver_name ? `'${String(row.driver_name).replace(/'/g, "''")}'` : 'NULL'},
-      ${row.phone ? `'${row.phone}'` : 'NULL'},
-      ${row.mail ? `'${row.mail}'` : 'NULL'},
-      ${row.pincode ? `'${row.pincode}'` : 'NULL'},
-      ${row.dob ? `'${row.dob.toISOString()}'` : 'NULL'},
-      ${row.area ? `'${row.area.replace(/'/g, "''")}'` : 'NULL'},
-      ${row.street ? `'${row.street.replace(/'/g, "''")}'` : 'NULL'},
-      ${row.address ? `'${String(row.address).replace(/'/g, "''")}'` : 'NULL'},
-      ${row.district ? `'${String(row.district).replace(/'/g, "''")}'` : 'NULL'},
-      ${row.state ? `'${String(row.state).replace(/'/g, "''")}'` : 'NULL'},
-      ${row.country ? `'${String(row.country).replace(/'/g, "''")}'` : 'NULL'},
-      ${row.status ? `'${row.status}'` : 'NULL'},
-      ${row.has_account || false},
-      ${row.is_onboarded || false},
-      ${row.match_confidence || 0},
-      ${row.error_message ? `'${row.error_message.replace(/'/g, "''")}'` : 'NULL'},
-      ${row.whatsapp_sent || false},
-      ${row.joined_date ? `'${row.joined_date.toISOString()}'` : 'NULL'},
-      ${row.onboarding_status ? `'${row.onboarding_status}'` : 'NULL'}
-    )`
-      )
-      .join(', ');
+    const COLUMNS = [
+      'upload_id', 'driver_name', 'phone', 'mail', 'pincode', 'dob', 'area', 'street', 'address',
+      'district', 'state', 'country', 'status', 'has_account', 'is_onboarded', 'match_confidence',
+      'error_message', 'whatsapp_sent', 'joined_date', 'onboarding_status', 'driver_id',
+    ] as const;
+    const blank = (v: unknown) => (v === undefined || v === null || v === '' ? null : v);
 
-    await query(`
-      INSERT INTO driver_reconciliation_rows (
-        upload_id, driver_name, phone, mail, pincode, dob, area, street, address,
-        district, state, country, status, has_account, is_onboarded, match_confidence,
-        error_message, whatsapp_sent, joined_date, onboarding_status
-      ) VALUES ${values}
-      ON CONFLICT (phone) DO UPDATE SET
-        upload_id = EXCLUDED.upload_id,
-        driver_name = COALESCE(EXCLUDED.driver_name, driver_reconciliation_rows.driver_name),
-        mail = COALESCE(EXCLUDED.mail, driver_reconciliation_rows.mail),
-        pincode = COALESCE(EXCLUDED.pincode, driver_reconciliation_rows.pincode),
-        dob = COALESCE(EXCLUDED.dob, driver_reconciliation_rows.dob),
-        area = COALESCE(EXCLUDED.area, driver_reconciliation_rows.area),
-        street = COALESCE(EXCLUDED.street, driver_reconciliation_rows.street),
-        address = COALESCE(EXCLUDED.address, driver_reconciliation_rows.address),
-        district = COALESCE(EXCLUDED.district, driver_reconciliation_rows.district),
-        state = COALESCE(EXCLUDED.state, driver_reconciliation_rows.state),
-        country = COALESCE(EXCLUDED.country, driver_reconciliation_rows.country),
-        status = COALESCE(EXCLUDED.status, driver_reconciliation_rows.status, 'pending'),
-        has_account = EXCLUDED.has_account,
-        is_onboarded = EXCLUDED.is_onboarded,
-        match_confidence = EXCLUDED.match_confidence,
-        error_message = EXCLUDED.error_message,
-        whatsapp_sent = EXCLUDED.whatsapp_sent,
-        joined_date = COALESCE(EXCLUDED.joined_date, driver_reconciliation_rows.joined_date),
-        onboarding_status = COALESCE(EXCLUDED.onboarding_status, driver_reconciliation_rows.onboarding_status, 'NOT_REGISTERED'),
-        updated_at = NOW()
-    `);
+    // 21 parameters a row: 500 rows stay well under Postgres' 65k parameter limit.
+    for (let start = 0; start < rows.length; start += 500) {
+      const chunk = rows.slice(start, start + 500);
+      const params: unknown[] = [];
+      const tuples = chunk.map((row) => {
+        const values: unknown[] = [
+          row.upload_id,
+          blank(row.driver_name),
+          blank(row.phone),
+          blank(row.mail),
+          blank(row.pincode),
+          row.dob ?? null,
+          blank(row.area),
+          blank(row.street),
+          blank(row.address),
+          blank(row.district),
+          blank(row.state),
+          blank(row.country),
+          blank(row.status),
+          row.has_account || false,
+          row.is_onboarded || false,
+          row.match_confidence || 0,
+          blank(row.error_message),
+          row.whatsapp_sent || false,
+          row.joined_date ?? null,
+          blank(row.onboarding_status),
+          row.driver_id ?? null,
+        ];
+        const placeholders = values.map((v) => {
+          params.push(v);
+          return `$${params.length}`;
+        });
+        return `(${placeholders.join(', ')})`;
+      });
+
+      await query(
+        `INSERT INTO driver_reconciliation_rows (${COLUMNS.join(', ')})
+         VALUES ${tuples.join(', ')}
+         ON CONFLICT (phone) DO UPDATE SET
+           upload_id = EXCLUDED.upload_id,
+           driver_name = COALESCE(EXCLUDED.driver_name, driver_reconciliation_rows.driver_name),
+           mail = COALESCE(EXCLUDED.mail, driver_reconciliation_rows.mail),
+           pincode = COALESCE(EXCLUDED.pincode, driver_reconciliation_rows.pincode),
+           dob = COALESCE(EXCLUDED.dob, driver_reconciliation_rows.dob),
+           area = COALESCE(EXCLUDED.area, driver_reconciliation_rows.area),
+           street = COALESCE(EXCLUDED.street, driver_reconciliation_rows.street),
+           address = COALESCE(EXCLUDED.address, driver_reconciliation_rows.address),
+           district = COALESCE(EXCLUDED.district, driver_reconciliation_rows.district),
+           state = COALESCE(EXCLUDED.state, driver_reconciliation_rows.state),
+           country = COALESCE(EXCLUDED.country, driver_reconciliation_rows.country),
+           status = COALESCE(EXCLUDED.status, driver_reconciliation_rows.status, 'pending'),
+           has_account = EXCLUDED.has_account,
+           is_onboarded = EXCLUDED.is_onboarded,
+           match_confidence = EXCLUDED.match_confidence,
+           error_message = EXCLUDED.error_message,
+           whatsapp_sent = driver_reconciliation_rows.whatsapp_sent OR EXCLUDED.whatsapp_sent,
+           joined_date = COALESCE(EXCLUDED.joined_date, driver_reconciliation_rows.joined_date),
+           onboarding_status = COALESCE(EXCLUDED.onboarding_status, driver_reconciliation_rows.onboarding_status, 'NOT_REGISTERED'),
+           driver_id = COALESCE(EXCLUDED.driver_id, driver_reconciliation_rows.driver_id),
+           updated_at = NOW()`,
+        params
+      );
+    }
+  }
+
+  /** E-mails already used by a lead with a different phone (the mail column is unique). */
+  static async mailsTakenByOthers(pairs: { phone: string; mail: string }[]): Promise<Set<string>> {
+    if (!pairs.length) return new Set();
+    const r = await query(
+      `SELECT LOWER(r.mail) AS mail FROM driver_reconciliation_rows r
+         JOIN UNNEST($1::text[], $2::text[]) AS x(phone, mail) ON LOWER(r.mail) = LOWER(x.mail)
+        WHERE r.phone IS DISTINCT FROM x.phone`,
+      [pairs.map((p) => p.phone), pairs.map((p) => p.mail)]
+    );
+    return new Set(r.rows.map((x: { mail: string }) => x.mail));
   }
 
   // Check if driver exists by phone or email
@@ -299,6 +325,7 @@ export class DriverReconciliationRepository {
         pincode = d.address->>'pincode',
         joined_date = d.created_at,
         has_account = true,
+        driver_id = d.id,
         is_onboarded = CASE WHEN dp.driver_id IS NOT NULL THEN true ELSE false END,
         onboarding_status = d.onboarding_status,
         status = d.status,

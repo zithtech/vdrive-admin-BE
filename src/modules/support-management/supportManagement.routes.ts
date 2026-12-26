@@ -2,6 +2,9 @@ import { Router } from 'express';
 import { SupportManagementController } from './supportManagement.controller';
 import isAuthenticated from '../../shared/authentication';
 import { requirePermission } from '../../shared/authorization';
+import { Joi } from 'celebrate';
+import { validateBody, validateParams } from '../../utilities/helper';
+import { SupportInboxController } from './supportInbox.controller';
 
 const router = Router();
 
@@ -110,6 +113,49 @@ router.post(
   '/tickets/user/:id/messages',
   requirePermission('support_tickets', 'create'),
   SupportManagementController.sendUserSupportMessage
+);
+
+/* ======================== INBOX (driver + rider tickets) ======================== */
+const inboxParams = Joi.object({
+  side: Joi.string().valid('driver', 'user').required(),
+  id: Joi.string().uuid().required(),
+});
+const manageBody = Joi.object({
+  assigned_to: Joi.alternatives().try(Joi.string().valid('me'), Joi.string().uuid()).allow(null),
+  priority: Joi.string().valid('low', 'medium', 'high'),
+  category: Joi.string().trim().max(50),
+  admin_notes: Joi.string().trim().max(2000).allow('', null),
+  needs_info: Joi.boolean(),
+}).min(1);
+
+router.get('/inbox', requirePermission('support_tickets', 'read'), SupportInboxController.list);
+router.get('/inbox/counts', requirePermission('support_tickets', 'read'), SupportInboxController.counts);
+router.get('/inbox/agents', requirePermission('support_tickets', 'read'), SupportInboxController.agents);
+router.get(
+  '/inbox/:side/:id',
+  requirePermission('support_tickets', 'read'),
+  validateParams(inboxParams),
+  SupportInboxController.get
+);
+router.patch(
+  '/inbox/:side/:id',
+  requirePermission('support_tickets', 'update'),
+  validateParams(inboxParams),
+  validateBody(manageBody),
+  SupportInboxController.manage
+);
+router.post(
+  '/inbox/:side/:id/read',
+  requirePermission('support_tickets', 'read'),
+  validateParams(inboxParams),
+  SupportInboxController.markRead
+);
+router.post(
+  '/inbox/:side/:id/resolve',
+  requirePermission('support_tickets', 'update'),
+  validateParams(inboxParams),
+  validateBody(Joi.object({ admin_notes: Joi.string().trim().max(2000).allow('', null) })),
+  SupportInboxController.resolve
 );
 
 export default router;

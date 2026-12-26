@@ -9,11 +9,12 @@ import locationRoutes from '../modules/locations/location.routes';
 import hotspotRoutes from '../modules/hotspots/hotspot.routes';
 import priceSettingsRoutes from '../modules/price-settings/price.routes';
 import packageRoutes from '../modules/packages/package.routes';
-import s3Routes, { s3PublicRoutes } from '../modules/s3/s3.routes';
+import s3Routes, { s3PublicRoutes, mediaPublicRoutes } from '../modules/s3/s3.routes';
 import driverReconciliationRoutes from '../modules/driver-reconciliation/driverReconciliation.routes';
 import rechargePlanRoutes from '../modules/rechargePlan/rechargePlan.routes';
 import pricingFareRulesRoutes from '../modules/pricing-fare-rules/pricingFareRules.routes';
 import driverManagementRoutes, { driverPublicRoutes } from '../modules/driver-management/driverManagement.routes';
+import liveTrackingRoutes from '../modules/live-tracking/liveTracking.routes';
 import sosManagementRoutes from '../modules/sos-management/sosManagement.routes';
 import webhookRoutes from '../modules/webhooks/webhook.routes';
 import { isServiceAuthenticated } from '../shared/serviceAuthentication';
@@ -28,10 +29,17 @@ import promoRoutes from '../modules/promo-management/promo.routes';
 import notificationRoutes from '../modules/notification-management/notification.routes';
 import rolesRoutes from '../modules/roles/roles.routes';
 import supportManagementRoutes from '../modules/support-management/supportManagement.routes';
+import callManagementRoutes, { telephonyPublicRoutes } from '../modules/call-management/callManagement.routes';
 import { enquiryPublicRoutes, enquiryAdminRoutes } from '../modules/enquiry-management/enquiryManagement.routes';
 import kycRoutes from '../modules/kyc/kyc.routes';
 import drivingTestRoutes from '../modules/driving-test/driving-test.routes';
 import rideWalletAdminRoutes from '../modules/ride-wallet/rideWallet.routes';
+import mainWalletRoutes from '../modules/main-wallet/mainWallet.routes';
+import financeRoutes from '../modules/finance/finance.routes';
+import revenueRoutes from '../modules/revenue/revenue.routes';
+import ridePricingRoutes from '../modules/ride-pricing/ridePricing.routes';
+import activityLogRoutes from '../modules/activity-log/activity.routes';
+import { activityRecorder } from '../modules/activity-log/activity.recorder';
 
 const router = Router();
 
@@ -50,8 +58,13 @@ router.use('/enquiries', enquiryPublicRoutes);
 
 router.use('/public/drivers', driverPublicRoutes);
 router.use('/public/s3', s3PublicRoutes);
+router.use('/media', mediaPublicRoutes);
+router.use('/telephony', telephonyPublicRoutes);
 
 router.use(isAuthenticated);
+// Every successful admin change below this line is written to the activity log.
+router.use(activityRecorder);
+router.use('/activity-log', activityLogRoutes);
 
 router.use('/locations', locationRoutes);
 router.use('/hotspots', hotspotRoutes);
@@ -60,6 +73,7 @@ router.use('/packages', packageRoutes);
 router.use('/admin-users', userRoutes);
 router.use('/users', userManagementRoutes);
 router.use('/drivers', driverManagementRoutes);
+router.use('/live-tracking', liveTrackingRoutes);
 import tripVerificationRoutes from '../modules/trip-management/tripVerification.routes';
 
 router.use('/trips', tripManagementRoutes);
@@ -68,8 +82,12 @@ router.use('/generate-presigned-url', s3Routes);
 router.use('/driver-reconciliation', driverReconciliationRoutes);
 router.use('/recharge-plans', rechargePlanRoutes);
 router.use('/ride-wallet', rideWalletAdminRoutes);
+router.use('/main-wallet', mainWalletRoutes);
+router.use('/finance', financeRoutes);
+router.use('/revenue', revenueRoutes);
 router.use('/promos', promoRoutes);
 router.use('/pricing-fare-rules', pricingFareRulesRoutes);
+router.use('/ride-pricing', ridePricingRoutes);
 router.use('/sos', sosManagementRoutes);
 router.use('/triptransactions', tripTransactionManagementRoutes);
 router.use('/taxes', taxRoutes);
@@ -79,6 +97,7 @@ router.use('/referrals', referralManagementRoutes);
 router.use('/notification-management', notificationRoutes);
 router.use('/roles', rolesRoutes);
 router.use('/support-management', supportManagementRoutes);
+router.use('/call-management', callManagementRoutes);
 router.use('/enquiries', enquiryAdminRoutes);
 router.use('/kyc/video', kycRoutes);
 router.use('/admin/driving-tests', drivingTestRoutes);

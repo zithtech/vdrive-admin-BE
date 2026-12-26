@@ -15,6 +15,9 @@ import { getRedisClient, getSubClient } from './redis';
 export const CHANNEL_TO_USER = 'admin_be:to_user';
 export const CHANNEL_TO_ADMIN = 'user_be:to_admin';
 
+/** Socket.IO room for admin sockets with the live driver map open (joined via JOIN_LIVE_MAP). */
+export const LIVE_MAP_ROOM = 'admin_live_map';
+
 interface BusMessage {
   event: string;
   data: any;
@@ -106,11 +109,19 @@ const dispatchToAdmin = (io: Server, event: string, data: any): void => {
       io.to('admin').emit('ADMIN_TRIP_VERIFICATION_REJECTED', data);
       break;
     case 'DRIVER_LOCATION_UPDATE':
-      io.to('admin').emit('ADMIN_DRIVER_LOCATION', data);
+      io.to(LIVE_MAP_ROOM).emit('ADMIN_DRIVER_LOCATION', data);
+      break;
+    // Driver's GPS is off / permission denied: admin map shows "location unavailable".
+    case 'DRIVER_LOCATION_UNAVAILABLE':
+      io.to(LIVE_MAP_ROOM).emit('ADMIN_DRIVER_LOCATION_UNAVAILABLE', data);
+      break;
+    // AVAILABLE / ARRIVING_PICKUP / ON_RIDE change for an online driver.
+    case 'DRIVER_RIDE_STATUS_UPDATE':
+      io.to(LIVE_MAP_ROOM).emit('ADMIN_DRIVER_RIDE_STATUS', data);
       break;
     // Previously published to driver_status_channel with no subscriber — now wired.
     case 'DRIVER_STATUS_UPDATE':
-      io.to('admin').emit('ADMIN_DRIVER_STATUS', data);
+      io.to(LIVE_MAP_ROOM).emit('ADMIN_DRIVER_STATUS', data);
       break;
     case 'AGENT_REQUESTED':
       io.to('admin').emit('ADMIN_SUPPORT_TICKET_ALERT', data);
