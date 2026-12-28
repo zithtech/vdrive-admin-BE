@@ -1,16 +1,11 @@
 import { query, pool } from '../../shared/database';
-import config from '../../config';
 import { logger } from '../../shared/logger';
+import { s3Service } from '../s3/s3.service';
 
-const transformUrl = (url: string) => {
-  if (url && typeof url === 'string' && url.includes('amazonaws.com')) {
-    // Point to the User-Driver-API proxy
-    return `${config.userDriverApiUrl}/api/media/proxy?url=${encodeURIComponent(url)}`;
-  }
-  return url;
-};
+// Media goes to the browser as signed S3 links (see s3Service.signedMediaUrl).
+const transformUrl = (url: string): Promise<string> => s3Service.signedMediaUrl(url);
 
-export const transformDriverUrls = (driver: any) => {
+export const transformDriverUrls = async (driver: any) => {
   // 1. Resolve raw profile URL from possible fields
   const rawProfile = driver.profile_pic_url || driver.profilePicUrl || driver.profile_picture;
   let resolvedUrl = null;
@@ -24,7 +19,7 @@ export const transformDriverUrls = (driver: any) => {
           : rawProfile;
       resolvedUrl =
         typeof parsed === 'object' && parsed !== null ? parsed.url || parsed.front : parsed;
-    } catch (e) {
+    } catch {
       resolvedUrl = rawProfile;
     }
   }
@@ -46,7 +41,7 @@ export const transformDriverUrls = (driver: any) => {
 
   // 3. Transform and sync URL fields
   if (resolvedUrl) {
-    const transformed = transformUrl(resolvedUrl);
+    const transformed = await transformUrl(resolvedUrl);
     driver.profile_pic_url = transformed;
     driver.profilePicUrl = transformed;
     driver.profile_picture = transformed;
@@ -54,18 +49,20 @@ export const transformDriverUrls = (driver: any) => {
 
   // 4. Transform individual documents
   if (driver.documents && Array.isArray(driver.documents)) {
-    driver.documents = driver.documents.map((doc: any) => {
-      if (doc.document_url) {
-        if (typeof doc.document_url === 'object' && doc.document_url !== null) {
-          if (doc.document_url.front) doc.document_url.front = transformUrl(doc.document_url.front);
-          if (doc.document_url.back) doc.document_url.back = transformUrl(doc.document_url.back);
-          if (doc.document_url.url) doc.document_url.url = transformUrl(doc.document_url.url);
-        } else if (typeof doc.document_url === 'string') {
-          doc.document_url = transformUrl(doc.document_url);
+    driver.documents = await Promise.all(
+      driver.documents.map(async (doc: any) => {
+        if (doc.document_url) {
+          if (typeof doc.document_url === 'object' && doc.document_url !== null) {
+            if (doc.document_url.front) doc.document_url.front = await transformUrl(doc.document_url.front);
+            if (doc.document_url.back) doc.document_url.back = await transformUrl(doc.document_url.back);
+            if (doc.document_url.url) doc.document_url.url = await transformUrl(doc.document_url.url);
+          } else if (typeof doc.document_url === 'string') {
+            doc.document_url = await transformUrl(doc.document_url);
+          }
         }
-      }
-      return doc;
-    });
+        return doc;
+      })
+    );
   }
 
   // 5. Populate kyc_status for frontend backwards compatibility
@@ -73,7 +70,7 @@ export const transformDriverUrls = (driver: any) => {
     try {
       const parsedKyc = typeof driver.kyc === 'string' ? JSON.parse(driver.kyc) : driver.kyc;
       driver.kyc_status = parsedKyc.overallStatus || 'pending';
-    } catch (e) {
+    } catch {
       driver.kyc_status = 'pending';
     }
   } else {
@@ -186,14 +183,16 @@ export const DRIVER_LIST_COLUMNS = `d.*, d.t2d_id as t2driver,
 ${DRIVER_STAGE_SUBQUERIES}`;
 
 /** Shapes one driver-list row for the admin UI. */
-export const mapDriverListRow = (row: any) => {
+export const mapDriverListRow = async (row: any) => {
   const documents = (row.documents || []).map((doc: any) => {
     let urlObj = doc.document_url;
     try {
       if (typeof urlObj === 'string' && urlObj.startsWith('{')) {
         urlObj = JSON.parse(urlObj);
       }
-    } catch (e) {}
+    } catch {
+      // not JSON — keep the raw value
+    }
     return { ...doc, document_url: urlObj };
   });
 
@@ -290,7 +289,7 @@ export class DriverManagementRepository {
     const countResult = await query('SELECT COUNT(*) FROM drivers WHERE is_deleted = false');
 
     return {
-      drivers: result.rows.map(mapDriverListRow),
+      drivers: await Promise.all(result.rows.map(mapDriverListRow)),
       total: parseInt(countResult.rows[0].count),
     };
   }
@@ -349,7 +348,9 @@ export class DriverManagementRepository {
         if (typeof urlObj === 'string' && urlObj.startsWith('{')) {
           urlObj = JSON.parse(urlObj);
         }
-      } catch (e) {}
+      } catch {
+        // not JSON — keep the raw value
+      }
 
       return {
         document_id: doc.id,
@@ -368,29 +369,25 @@ export class DriverManagementRepository {
   }
 
   static async updateDocumentStatus(documentId: string, status: string, reason?: string) {
-    try {
-      const result = await query(
-        'UPDATE driver_documents SET status = $1, rejection_reason = $2, verified_at = NOW() WHERE id = $3 RETURNING *',
-        [status, reason || null, documentId]
-      );
+    const result = await query(
+      'UPDATE driver_documents SET status = $1, rejection_reason = $2, verified_at = NOW() WHERE id = $3 RETURNING *',
+      [status, reason || null, documentId]
+    );
 
-      if (result.rows.length === 0) {
-        return null;
-      }
-
-      const doc = result.rows[0];
-      await query(
-        'INSERT INTO driver_document_history (document_id, status, reason) VALUES ($1, $2, $3)',
-        [documentId, status, reason || null]
-      );
-
-      // Sync overall driver KYC status
-      await this.syncDriverKYCStatus(doc.driver_id);
-
-      return doc;
-    } catch (error) {
-      throw error;
+    if (result.rows.length === 0) {
+      return null;
     }
+
+    const doc = result.rows[0];
+    await query(
+      'INSERT INTO driver_document_history (document_id, status, reason) VALUES ($1, $2, $3)',
+      [documentId, status, reason || null]
+    );
+
+    // Sync overall driver KYC status
+    await this.syncDriverKYCStatus(doc.driver_id);
+
+    return doc;
   }
 
   static async updateDocumentOCRData(documentId: string, extractedData: any) {
@@ -517,7 +514,7 @@ export class DriverManagementRepository {
     );
 
     return {
-      drivers: result.rows.map(mapDriverListRow),
+      drivers: await Promise.all(result.rows.map(mapDriverListRow)),
       total: parseInt(countResult.rows[0].count),
     };
   }
