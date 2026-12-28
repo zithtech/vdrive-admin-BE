@@ -67,12 +67,33 @@ export class DrivingTestService {
     }
   }
 
+  private static parseJsonField<T>(raw: unknown): T | null {
+    if (!raw) return null;
+    if (typeof raw === 'string') {
+      try {
+        return JSON.parse(raw) as T;
+      } catch {
+        return null;
+      }
+    }
+    return raw as T;
+  }
+
   public static async getSessionReviewReport(sessionId: string): Promise<any> {
     const session = await DrivingTestRepository.findSessionById(sessionId);
     if (!session) return null;
 
-    const recordings = await DrivingTestRepository.findRecordingsBySessionId(sessionId);
-    const telemetry = await DrivingTestRepository.findTelemetryBySessionId(sessionId, 400);
+    const [recordings, telemetry, flaggedRows] = await Promise.all([
+      DrivingTestRepository.findRecordingsBySessionId(sessionId),
+      DrivingTestRepository.findTelemetryBySessionId(sessionId, 2000),
+      DrivingTestRepository.findFlaggedTelemetryBySessionId(sessionId),
+    ]);
+
+    const normalizedSession = {
+      ...session,
+      score_breakdown: this.parseJsonField(session.score_breakdown),
+      infractions_count: this.parseJsonField(session.infractions_count),
+    };
 
     const frontVideos: DrivingTestRecording[] = [];
     const rearVideos: DrivingTestRecording[] = [];
@@ -119,18 +140,19 @@ export class DrivingTestService {
     }
 
     // Identify flagged events in telemetry for timeline scrubber bookmarking
-    const flaggedEvents = telemetry
+    const sourceEvents = flaggedRows.length > 0 ? flaggedRows : telemetry;
+    const flaggedEvents = sourceEvents
       .filter((t) => t.flaggedEvent && t.flaggedEvent !== 'NONE')
       .map((t) => ({
-        timestamp: t.timestamp,
+        timestamp: Number(t.timestamp),
         event: t.flaggedEvent,
-        speedKmh: t.speedKmh,
-        latitude: t.latitude,
-        longitude: t.longitude,
+        speedKmh: Number(t.speedKmh ?? 0),
+        latitude: Number(t.latitude),
+        longitude: Number(t.longitude),
       }));
 
     return {
-      session,
+      session: normalizedSession,
       media: {
         frontVideos,
         rearVideos,

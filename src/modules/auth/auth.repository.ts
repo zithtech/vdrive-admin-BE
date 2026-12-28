@@ -43,7 +43,9 @@ export const AuthRepository = {
 
   async getUserProfileById(userId: string): Promise<AdminUser | null> {
     const result = await query(
-      'SELECT id, name, email, contact, role, created_at, updated_at FROM admin_users WHERE id = $1',
+      `SELECT u.id, u.name, u.email, u.contact, u.role, u.created_at, u.updated_at, r.name AS role_name
+       FROM admin_users u LEFT JOIN roles r ON r.id = u.role_id
+       WHERE u.id = $1`,
       [userId]
     );
     return result.rows[0] || null;
@@ -67,11 +69,15 @@ export const AuthRepository = {
     return result.rows;
   },
 
-  async updateProfile(userId: string, data: { contact?: string }): Promise<void> {
+  async updateProfile(userId: string, data: { name?: string; contact?: string | null }): Promise<void> {
     const fields = [];
     const values = [];
     let queryStr = 'UPDATE admin_users SET ';
-    
+
+    if (data.name !== undefined) {
+      fields.push(`name = $${fields.length + 1}`);
+      values.push(data.name);
+    }
     if (data.contact !== undefined) {
       fields.push(`contact = $${fields.length + 1}`);
       values.push(data.contact);

@@ -44,7 +44,8 @@ export const AdminUserValidation = {
     email: Joi.string().email().optional().messages({
       'string.email': 'Email must be a valid email address',
     }),
-    contact: Joi.string().pattern(phoneRegex).max(15).optional().messages({
+    // null / '' clears the phone number
+    contact: Joi.string().pattern(phoneRegex).max(15).optional().allow(null, '').messages({
       'string.pattern.base': 'Contact must be a valid phone number',
       'string.max': 'Contact must not exceed 15 characters',
     }),
@@ -59,6 +60,17 @@ export const AdminUserValidation = {
     .messages({
       'object.min': 'At least one field must be provided to update',
     }),
+
+  setPasswordValidation: Joi.object().keys({
+    password: Joi.string().min(5).max(18).pattern(passwordRegex).required().messages({
+      'string.pattern.base':
+        'Password must contain at least 1 uppercase letter, 1 number, and 1 special character',
+      'string.min': 'Password must be at least 5 characters long',
+      'string.max': 'Password must not exceed 18 characters',
+      'string.empty': 'Password is required',
+      'any.required': 'Password is required',
+    }),
+  }),
 
   idValidation: Joi.object().keys({
     id: Joi.string().uuid().required().messages({

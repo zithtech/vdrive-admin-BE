@@ -124,7 +124,7 @@ export const AdminUserService = {
     data: Partial<{
       name: string;
       email: string;
-      contact: string;
+      contact: string | null;
       role: string;
       role_id: string | null;
     }>,
@@ -142,7 +142,15 @@ export const AdminUserService = {
     }
     // If the role is being changed, resolve it to keep the coarse `role` flag and
     // authoritative `role_id` in sync (and satisfy the role CHECK constraint).
-    const patch = { ...data };
+    const patch: Partial<{
+      name: string;
+      email: string;
+      contact: string | null;
+      role: string;
+      role_id: string | null;
+    }> = { ...data };
+    // An empty phone from the client means "remove it".
+    if (data.contact !== undefined && !data.contact) patch.contact = null;
     if (data.role !== undefined || data.role_id !== undefined) {
       const resolved = await resolveRole({ role: data.role, role_id: data.role_id ?? undefined });
       assertCanAssignRole(resolved.role, actorRole);
@@ -154,6 +162,33 @@ export const AdminUserService = {
       throw { statusCode: 404, message: 'Admin user not found' };
     }
     return updated;
+  },
+
+  /**
+   * Set another admin's password directly (admins.update). Guards:
+   * - your own password goes through /auth/change-password (needs the current one);
+   * - only a super_admin may reset a super_admin's password (no takeover by delegates).
+   */
+  async setAdminPassword(
+    id: string,
+    password: string,
+    actor: { id?: string; role?: string }
+  ): Promise<void> {
+    if (actor.id && actor.id === id) {
+      throw { statusCode: 400, message: 'Use Change password in your profile to update your own password' };
+    }
+    const existing = await AdminUserRepository.findById(id);
+    if (!existing) {
+      throw { statusCode: 404, message: 'Admin user not found' };
+    }
+    if (existing.role === 'super_admin' && actor.role !== 'super_admin') {
+      throw { statusCode: 403, message: "Only a super admin can reset a super admin's password" };
+    }
+    const hashed = await bcrypt.hash(password, 10);
+    const ok = await AdminUserRepository.updatePassword(id, hashed);
+    if (!ok) {
+      throw { statusCode: 404, message: 'Admin user not found' };
+    }
   },
 
   async deleteAdminUser(id: string): Promise<void> {

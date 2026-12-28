@@ -10,6 +10,23 @@ router.use(isAuthenticated);
 
 // Static/specific GET routes MUST come before the /:id wildcard
 router.get('/', requirePermission('drivers', 'read'), DriverManagementController.getDrivers);
+router.get('/fleet', requirePermission('drivers', 'read'), DriverManagementController.getFleetDrivers);
+router.get('/fleet/stats', requirePermission('drivers', 'read'), DriverManagementController.getFleetStats);
+router.get('/fleet/export', requirePermission('drivers', 'read'), DriverManagementController.exportFleetDrivers);
+router.post('/bulk/status', requirePermission('drivers', 'update'), DriverManagementController.bulkChangeStatus);
+router.get('/:id/history', requirePermission('drivers', 'read'), DriverManagementController.getDriverHistory);
+router.get('/:id/notes', requirePermission('drivers', 'read'), DriverManagementController.getDriverNotes);
+router.get('/:id/ratings', requirePermission('drivers', 'read'), DriverManagementController.getDriverRatings);
+router.get('/:id/sos', requirePermission('drivers', 'read'), DriverManagementController.getDriverSos);
+router.get('/:id/compliance', requirePermission('drivers', 'read'), DriverManagementController.getDriverCompliance);
+router.patch(
+  '/:id/documents/:documentId/expiry',
+  requirePermission('drivers', 'update'),
+  DriverManagementController.setDocumentExpiry
+);
+router.post('/:id/notes', requirePermission('drivers', 'update'), DriverManagementController.addDriverNote);
+router.delete('/:id/notes/:noteId', requirePermission('drivers', 'update'), DriverManagementController.deleteDriverNote);
+router.post('/:id/force-offline', requirePermission('drivers', 'update'), DriverManagementController.forceOffline);
 // Dashboard overview is gated by `dashboard.read` (not drivers.read) so granting
 // "view dashboard" unlocks the whole overview. It returns only aggregate summary data.
 router.get(

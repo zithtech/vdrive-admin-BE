@@ -1,4 +1,4 @@
-import { S3, PutObjectCommand } from '@aws-sdk/client-s3';
+import { S3, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { logger } from '../../shared/logger';
 
@@ -45,6 +45,36 @@ class S3Service {
       logger.error(`Error generating upload URL for key ${key}:`, error);
       throw error;
     }
+  }
+
+  /** The bucket key of an S3 URL in this service's bucket, or null for any other URL. */
+  keyFromUrl(url: string): string | null {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return null;
+    }
+    const host = parsed.hostname;
+    if (!host.endsWith('.amazonaws.com')) return null;
+    // Virtual-hosted style: <bucket>.s3.<region>.amazonaws.com/<key>
+    if (this.bucketName && host.startsWith(`${this.bucketName}.`)) {
+      const key = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
+      return key || null;
+    }
+    // Path style: s3.<region>.amazonaws.com/<bucket>/<key>
+    const prefix = `/${this.bucketName}/`;
+    if (this.bucketName && parsed.pathname.startsWith(prefix)) {
+      const key = decodeURIComponent(parsed.pathname.slice(prefix.length));
+      return key || null;
+    }
+    return null;
+  }
+
+  /** A short-lived signed GET URL for a private object. */
+  async getReadUrl(key: string, expiresIn: number = 3600): Promise<string> {
+    const command = new GetObjectCommand({ Bucket: this.bucketName, Key: key });
+    return getSignedUrl(this.s3, command, { expiresIn });
   }
 }
 

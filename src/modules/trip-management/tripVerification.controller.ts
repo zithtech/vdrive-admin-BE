@@ -1,7 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { forwardRequest } from '../../shared/forwardRequest';
 import config from '../../config';
-import { logger } from '../../shared/logger';
 
 /**
  * Trip Verification Controller for Admin Backend

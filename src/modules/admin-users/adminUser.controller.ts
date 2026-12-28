@@ -76,6 +76,24 @@ export const AdminUserController = {
     }
   },
 
+  async setAdminPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { id } = req.params;
+    try {
+      logger.info(`Setting password for admin user: ${id}`);
+      const actor = (req as any).user || {};
+      await AdminUserService.setAdminPassword(id, req.body.password, { id: actor.id, role: actor.role });
+      logger.info(`Password updated for admin user: ${id} by ${actor.id}`);
+      successResponse(res, 200, 'Password updated successfully');
+    } catch (error: any) {
+      if (error.statusCode && error.statusCode < 500) {
+        logger.warn(`Set password rejected for ${id}: ${error.message}`);
+      } else {
+        logger.error(`Failed to set password for ${id}: ${error.message}`);
+      }
+      next(error);
+    }
+  },
+
   async deleteAdminUser(req: Request, res: Response, next: NextFunction): Promise<void> {
     const { id } = req.params;
     try {

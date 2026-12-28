@@ -31,11 +31,30 @@ interface Config {
   internalServiceApiKey: string;
   internalServiceSecret: string;
   internalSecret: string;
+  /** Server-side Google Maps Platform key with the Routes API enabled. Empty = use app-sent route data. */
+  googleMapsApiKey: string;
+  /** When true, /api/pricing/* rejects calls without the internal service key (otherwise it only logs). */
+  pricingEnforceServiceKey: boolean;
   email: {
     service: string;
     user: string;
     pass: string;
     from: string;
+  };
+  /** Exotel telephony for the support call desk. Leave EXOTEL_SID empty to keep it off. */
+  exotel: {
+    sid: string;
+    apiKey: string;
+    apiToken: string;
+    /** api.exotel.com (Singapore) or api.in.exotel.com (Mumbai) — whichever your account uses. */
+    subdomain: string;
+    /** The ExoPhone customers see. */
+    callerId: string;
+    /** Secret added to webhook URLs so only Exotel can post call events. */
+    webhookToken: string;
+    /** Public https base of this API, used to build the status callback URL. */
+    publicBaseUrl: string;
+    record: boolean;
   };
 }
 
@@ -68,11 +87,23 @@ const config: Config = {
   internalServiceApiKey: process.env.INTERNAL_SERVICE_API_KEY || '',
   internalServiceSecret: process.env.INTERNAL_SERVICE_SECRET || '',
   internalSecret: process.env.INTERNAL_SECRET || '',
+  googleMapsApiKey: process.env.GOOGLE_MAPS_API_KEY || '',
+  pricingEnforceServiceKey: process.env.PRICING_ENFORCE_SERVICE_KEY === 'true',
   email: {
     service: process.env.EMAIL_SERVICE || 'gmail',
     user: process.env.EMAIL_USER || '',
     pass: process.env.EMAIL_PASS || '',
     from: process.env.SMTP_USER || '',
+  },
+  exotel: {
+    sid: process.env.EXOTEL_SID || '',
+    apiKey: process.env.EXOTEL_API_KEY || '',
+    apiToken: process.env.EXOTEL_API_TOKEN || '',
+    subdomain: process.env.EXOTEL_SUBDOMAIN || 'api.exotel.com',
+    callerId: process.env.EXOTEL_CALLER_ID || '',
+    webhookToken: process.env.EXOTEL_WEBHOOK_TOKEN || '',
+    publicBaseUrl: process.env.EXOTEL_PUBLIC_BASE_URL || process.env.PROD_URL || '',
+    record: process.env.EXOTEL_RECORD_CALLS !== 'false',
   },
 };
 

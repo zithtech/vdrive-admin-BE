@@ -21,6 +21,12 @@ router.post(
   AuthController.resetPassword
 );
 
+router.post(
+  '/verify-reset-code',
+  validateBody(AuthValidation.verifyResetCodeValidation),
+  AuthController.verifyResetCode
+);
+
 router.post('/refresh-token', AuthController.refreshAccessToken);
 
 router.post('/verify-email', AuthController.verifyEmail);
