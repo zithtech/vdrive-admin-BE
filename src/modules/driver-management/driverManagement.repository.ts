@@ -19,7 +19,7 @@ export const transformDriverUrls = async (driver: any) => {
           : rawProfile;
       resolvedUrl =
         typeof parsed === 'object' && parsed !== null ? parsed.url || parsed.front : parsed;
-    } catch (e) {
+    } catch {
       resolvedUrl = rawProfile;
     }
   }
@@ -70,7 +70,7 @@ export const transformDriverUrls = async (driver: any) => {
     try {
       const parsedKyc = typeof driver.kyc === 'string' ? JSON.parse(driver.kyc) : driver.kyc;
       driver.kyc_status = parsedKyc.overallStatus || 'pending';
-    } catch (e) {
+    } catch {
       driver.kyc_status = 'pending';
     }
   } else {
@@ -190,7 +190,9 @@ export const mapDriverListRow = async (row: any) => {
       if (typeof urlObj === 'string' && urlObj.startsWith('{')) {
         urlObj = JSON.parse(urlObj);
       }
-    } catch (e) {}
+    } catch {
+      // not JSON — keep the raw value
+    }
     return { ...doc, document_url: urlObj };
   });
 
@@ -346,7 +348,9 @@ export class DriverManagementRepository {
         if (typeof urlObj === 'string' && urlObj.startsWith('{')) {
           urlObj = JSON.parse(urlObj);
         }
-      } catch (e) {}
+      } catch {
+        // not JSON — keep the raw value
+      }
 
       return {
         document_id: doc.id,
@@ -365,29 +369,25 @@ export class DriverManagementRepository {
   }
 
   static async updateDocumentStatus(documentId: string, status: string, reason?: string) {
-    try {
-      const result = await query(
-        'UPDATE driver_documents SET status = $1, rejection_reason = $2, verified_at = NOW() WHERE id = $3 RETURNING *',
-        [status, reason || null, documentId]
-      );
+    const result = await query(
+      'UPDATE driver_documents SET status = $1, rejection_reason = $2, verified_at = NOW() WHERE id = $3 RETURNING *',
+      [status, reason || null, documentId]
+    );
 
-      if (result.rows.length === 0) {
-        return null;
-      }
-
-      const doc = result.rows[0];
-      await query(
-        'INSERT INTO driver_document_history (document_id, status, reason) VALUES ($1, $2, $3)',
-        [documentId, status, reason || null]
-      );
-
-      // Sync overall driver KYC status
-      await this.syncDriverKYCStatus(doc.driver_id);
-
-      return doc;
-    } catch (error) {
-      throw error;
+    if (result.rows.length === 0) {
+      return null;
     }
+
+    const doc = result.rows[0];
+    await query(
+      'INSERT INTO driver_document_history (document_id, status, reason) VALUES ($1, $2, $3)',
+      [documentId, status, reason || null]
+    );
+
+    // Sync overall driver KYC status
+    await this.syncDriverKYCStatus(doc.driver_id);
+
+    return doc;
   }
 
   static async updateDocumentOCRData(documentId: string, extractedData: any) {
