@@ -216,7 +216,7 @@ export const DriverFleetRepository = {
     };
 
     return {
-      drivers: rows.rows.map(mapDriverListRow),
+      drivers: await Promise.all(rows.rows.map(mapDriverListRow)),
       // With an issue filter the list is narrower than the Needs attention tab's own count.
       total: q.view === 'attention' ? c0.attention_view : viewCounts[q.view],
       counts: viewCounts,

@@ -133,15 +133,19 @@ const loadDrivers = async (onlyIds?: string[]): Promise<LiveDriver[]> => {
   const profiles = new Map<string, any>(profilesRes.rows.map((r: any) => [r.id, r]));
   const trips = new Map<string, any>(tripsRes.rows.map((r: any) => [r.driver_id, r]));
 
+  // Resolve each JSON/S3 profile photo to a signed URL before building the rows.
+  await Promise.all(
+    [...profiles.values()].map((p) => {
+      // jsonb -> JS: a JSON-object photo arrives as an object, a plain URL as a string.
+      if (p.profile_pic_url && typeof p.profile_pic_url === 'object') p.profile_pic_url = JSON.stringify(p.profile_pic_url);
+      return transformDriverUrls(p);
+    })
+  );
+
   const now = Date.now();
   return ids.map((driverId, i) => {
     const info = infos[i];
     const p = profiles.get(driverId);
-    if (p) {
-      // jsonb -> JS: a JSON-object photo arrives as an object, a plain URL as a string.
-      if (p.profile_pic_url && typeof p.profile_pic_url === 'object') p.profile_pic_url = JSON.stringify(p.profile_pic_url);
-      transformDriverUrls(p); // resolves JSON/S3 profile photo to a proxied URL
-    }
     const trip = trips.get(driverId);
     // Prefer the hash (written with each fix); fall back to the GEO index for older entries.
     const lat = toNum(info.lat) ?? toNum(geo[i]?.[1]);

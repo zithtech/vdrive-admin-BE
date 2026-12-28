@@ -2,6 +2,11 @@ import { S3, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { logger } from '../../shared/logger';
 
+/** Signed media links last 2 hours from their (rounded) signing time... */
+const MEDIA_URL_TTL = 2 * 60 * 60;
+/** ...which is rounded down to 30 minutes, so every link has at least 90 minutes left. */
+const MEDIA_URL_WINDOW = 30 * 60;
+
 class S3Service {
   private s3: S3;
   private bucketName: string;
@@ -75,6 +80,42 @@ class S3Service {
   async getReadUrl(key: string, expiresIn: number = 3600): Promise<string> {
     const command = new GetObjectCommand({ Bucket: this.bucketName, Key: key });
     return getSignedUrl(this.s3, command, { expiresIn });
+  }
+
+  /**
+   * The URL a browser should load for a stored media value. Only authenticated
+   * admin responses call this, so only signed-in admins ever get a working link.
+   *
+   * - An S3 URL in our bucket becomes a signed GET URL.
+   * - A proxy URL (`…/api/media/proxy?url=<s3>`) is unwrapped and signed the same way.
+   * - Anything else (other hosts, data: URLs) is returned unchanged.
+   *
+   * The signing time is rounded down to a window, so the same object gets the same
+   * URL for that window and the browser can cache the image. Each link stays valid
+   * for between MEDIA_URL_TTL - MEDIA_URL_WINDOW and MEDIA_URL_TTL seconds.
+   * If signing fails, the original value is returned.
+   */
+  async signedMediaUrl(value: string): Promise<string> {
+    if (!value || typeof value !== 'string') return value;
+    let source = value;
+    if (value.includes('/api/media/proxy')) {
+      try {
+        source = new URL(value, 'http://x').searchParams.get('url') || value;
+      } catch {
+        return value;
+      }
+    }
+    const key = this.keyFromUrl(source);
+    if (!key) return value;
+    try {
+      const now = Date.now();
+      const signingDate = new Date(now - (now % (MEDIA_URL_WINDOW * 1000)));
+      const command = new GetObjectCommand({ Bucket: this.bucketName, Key: key });
+      return await getSignedUrl(this.s3, command, { expiresIn: MEDIA_URL_TTL, signingDate });
+    } catch (error) {
+      logger.error(`Could not sign media URL for key ${key}:`, error);
+      return value;
+    }
   }
 }
 
